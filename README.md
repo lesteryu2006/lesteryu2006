@@ -1,17 +1,37 @@
 I build software for various AI startups and for projects in healthcare, scientific research, education, public policy, nonprofits, and sports analytics.
 
+My work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
+
 ## Research And Data
 
-SAS · Python · SQL (PostgreSQL) · R
+SAS · Python · SQL (PostgreSQL) · R · pandas · NumPy · SciPy · scikit-learn
 
-## Web
+Cohort analysis, competing-risk survival analysis, survey-weighted estimates, and policy impact modeling.
 
-TypeScript · JavaScript · Astro · HTML · CSS · SCSS
+## AI And Backend
+
+OpenAI API · Gemini on Vertex AI · FastAPI · Pydantic · Firebase · Firestore
+
+LLM integrations, tool calling, structured responses, and image and document parsing.
+
+## Web And Visualization
+
+TypeScript · JavaScript · React · Next.js · Astro · Vite · HTML · CSS · SCSS · Tailwind CSS · D3 · Recharts · Three.js
 
 ## Mobile
 
-React Native · Swift · Kotlin
+React Native · Expo · Swift · SwiftUI · Kotlin · TanStack Query
 
-## Automation
+## Automation And Testing
 
-Bash · GitHub Actions
+Bash · GitHub Actions · Docker · Playwright · Vitest
+
+Build and release automation, data imports, scheduled jobs, and end-to-end testing.
+
+## Sports Analytics
+
+Baseball injury reports, injured-list and rehab timelines, football film and scouting, and player and team analytics.
+
+## Biology Lab And Research
+
+Experimental design, wet-lab bench work, sample preparation, microscopy, field sampling, lab documentation, and experimental data analysis.
