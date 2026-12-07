@@ -1,4 +1,4 @@
-I build software for various AI startups and for projects in healthcare, scientific research, education, public policy, nonprofits, and sports analytics.
+I've built software for various AI startups and for projects in healthcare, scientific research, education, public policy, nonprofits, and sports analytics.
 
 ## Research And Data
 
