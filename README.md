@@ -2,8 +2,6 @@ I've built software for various AI startups and for projects in healthcare, scie
 
 My work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
 
-## Skills
-
 | Area | Languages and Tools |
 | --- | --- |
 | **Data and Statistics** | SAS, Python, SQL, R, pandas, NumPy, SciPy, scikit-learn |
