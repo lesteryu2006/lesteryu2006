@@ -1,4 +1,4 @@
-I've built software for various AI startups and for projects in healthcare, scientific research, education, public policy, and nonprofits.
+I've built software for various AI startups and for projects in healthcare, scientific research, education, public policy, analytics, and nonprofits.
 
 My work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
 
