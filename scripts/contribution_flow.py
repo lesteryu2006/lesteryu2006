@@ -84,55 +84,109 @@ def load_calendar(username, input_file=None):
 
 
 WIDTH, HEIGHT = 860, 172
-CYCLE_SECONDS = 48.0
-TRANSIT_SECONDS = 5.1
-HOLD_SECONDS = 1.5
+CYCLE_SECONDS = 72.0
+TRANSIT_SECONDS = 5.4
+HOLD_SECONDS = 1.8
 BACKGROUND = Path(__file__).resolve().parents[1] / 'assets' / 'cytometer-cutaway.png'
 
-# The coordinates refer to the generated horizontal microfluidic cutaway before cropping.
-# Fluorescence levels drive which collection vessel a sample reaches.
+# The coordinates below are traced from the actual glass lumens in the background artwork.
+# Use short, measured segments instead of a single approximating curve that cuts across tubing.
+COMMON_PATH = [(247, 384), (350, 384), (504, 384), (706, 385),
+               (900, 385), (1077, 385), (1260, 385), (1392, 385)]
+UPPER_PATH = [(1392, 385), (1425, 379), (1450, 376), (1475, 371),
+              (1500, 365), (1525, 357), (1550, 348), (1575, 337),
+              (1600, 324), (1625, 311), (1650, 298), (1675, 286),
+              (1700, 276), (1725, 270), (1750, 266), (1775, 265),
+              (1810, 265), (1895, 265)]
+MIDDLE_PATH = [(1392, 385), (1425, 384), (1450, 384), (1475, 383),
+               (1500, 381), (1525, 379), (1550, 376), (1575, 374),
+               (1600, 372), (1650, 371), (1700, 370), (1750, 370),
+               (1810, 372), (1895, 372)]
+LOWER_PATH = [(1392, 385), (1425, 393), (1450, 397), (1475, 402),
+              (1500, 408), (1525, 416), (1550, 425), (1575, 436),
+              (1600, 447), (1625, 458), (1650, 467), (1675, 473),
+              (1700, 476), (1725, 477), (1750, 477), (1810, 476), (1895, 476)]
 OUTLETS = {
-    1: ('green', 'C1500 384 1610 267 1760 267 H1874', 1940, 265),
-    2: ('amber', 'C1510 384 1660 374 1790 374 H1874', 1940, 374),
-    3: ('violet', 'C1505 386 1620 474 1760 474 H1874', 1940, 475),
-    4: ('violet', 'C1505 386 1620 474 1760 474 H1874', 1940, 475),
+    1: ('green', UPPER_PATH, 280),
+    2: ('amber', MIDDLE_PATH, 387),
+    3: ('violet', LOWER_PATH, 491),
+    4: ('violet', LOWER_PATH, 491),
 }
 
 
+def polyline(points):
+    return 'M' + ' L'.join(f'{x} {y}' for x, y in points)
+
+
+def fluid_mask():
+    # The mask hides cells at opaque fittings and prevents any part of a cell from
+    # appearing outside the sample bottle, glass channel, or collection vessel.
+    paths = [COMMON_PATH, UPPER_PATH, MIDDLE_PATH, LOWER_PATH]
+    svg = ['    <mask id="fluid-lumen" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="10" y="148" width="2150" height="431" style="mask-type:luminance">',
+           '      <rect x="10" y="148" width="2150" height="431" fill="black"/>',
+           '      <rect x="122" y="368" width="132" height="100" rx="10" fill="white"/>']
+    for path in paths:
+        svg.append(f'      <path d="{polyline(path)}" fill="none" stroke="white" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>')
+    for y in (228, 335, 440):
+        svg.append(f'      <rect x="1904" y="{y}" width="95" height="65" rx="8" fill="white"/>')
+    # Couplings are opaque. A cell should disappear while crossing them and reappear in the next glass segment.
+    fittings = [(269, 364, 87, 39), (880, 353, 36, 60), (1224, 353, 42, 60),
+                (1811, 245, 85, 41), (1811, 349, 85, 45), (1811, 454, 85, 45)]
+    for x, y, width, height in fittings:
+        svg.append(f'      <rect x="{x}" y="{y}" width="{width}" height="{height}" fill="black"/>')
+    svg.append('    </mask>')
+    return '\n'.join(svg)
+
+
 def cell_path(entry, index):
-    color, outlet, tank_x, tank_y = OUTLETS[entry.level]
-    inlet_y = 391 + (index % 5 - 2) * 17
-    tank_x += (index % 5 - 2) * 11
-    tank_y += (index % 5 - 2) * 7
-    path = (f'M184 {inlet_y} C209 {inlet_y} 249 384 291 384 '
-            'H502 C587 383 650 385 713 384 H1394 '
-            f'{outlet} Q1900 {tank_y} {tank_x} {tank_y}')
+    color, outlet, tank_y = OUTLETS[entry.level]
+    inlet_y = 406 + (index % 5 - 2) * 10
+    inlet_x = 171 + (index % 3) * 12
+    tank_x = 1950 + (index % 5 - 2) * 9
+    tank_y += (index % 3 - 1) * 7
+    path = (f'M{inlet_x} {inlet_y} Q222 {inlet_y} 247 384 '
+            + ' L'.join([''] + [f'{x} {y}' for x, y in COMMON_PATH[1:] + outlet[1:]])
+            + f' Q1919 {outlet[-1][1]} {tank_x} {tank_y}')
     return color, path
 
 
-def cell_size(entry):
-    # One cell represents an active day; fluorescence/size encode the number of contributions.
-    # The logarithm keeps a busy workday readable beside a one-contribution day.
-    return .83 + .29 * min(1.0, math.log1p(entry.count) / math.log(100))
+def packet_size(count):
+    # Daily bursts are compressed logarithmically so busy days remain legible.
+    return min(7, 1 + int(math.log2(count)))
 
 
-def animated_cell(entry, date_index, day_count, index):
-    color, path = cell_path(entry, index)
-    size = cell_size(entry)
-    launch = CYCLE_SECONDS * (date_index + .5) / day_count
-    begin = -(CYCLE_SECONDS - launch + .81 * CYCLE_SECONDS)
+def starting_phase(days):
+    # Begin around a real period with diverse activity levels so sorting is visible
+    # immediately. The complete rolling year then repeats in chronological order.
+    window = 28
+    def score(start):
+        segment = days[start:start + window]
+        groups = {min(entry.level, 3) for entry in segment if entry.count}
+        return len(groups), sum(entry.count > 0 for entry in segment), sum(entry.count for entry in segment)
+    best = max(range(len(days) - window + 1), key=score)
+    return CYCLE_SECONDS * (best + window - 3) / len(days)
+
+
+def animated_cell(entry, date_index, day_count, index, cell_index, count, phase):
+    color, path = cell_path(entry, index + cell_index)
+    day_slot = CYCLE_SECONDS / day_count
+    launch = day_slot * (date_index + (cell_index + .5) / count)
+    begin = -(CYCLE_SECONDS - launch + phase)
     travel = TRANSIT_SECONDS / CYCLE_SECONDS
     dwell = (TRANSIT_SECONDS + HOLD_SECONDS) / CYCLE_SECONDS
-    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .4) / CYCLE_SECONDS
+    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .5) / CYCLE_SECONDS
     timing = f'dur="{CYCLE_SECONDS}s" begin="{begin:.3f}s" repeatCount="indefinite"'
-    # The transport is deliberately magnified for legibility within the wide profile strip.
-    return f'''    <g class="moving" data-contributions="{entry.count}" opacity="0">
-      <animateMotion path="{path}" keyPoints="0;1;1" keyTimes="0;{travel:.5f};1" calcMode="linear" {timing}/>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.004;{travel:.5f};{dwell:.5f};{fade:.5f};1" {timing}/>
+    size = .91 + .09 * min(1.0, math.log1p(entry.count) / math.log(100))
+    # Small cells in the capillary, magnified cells only in the roomy sample and collection vessels.
+    narrow = .42 * size
+    flash = travel * .515
+    return f'''    <g class="moving" opacity="0">
+      <animateMotion path="{path}" keyPoints="0;1;1" keyTimes="0;{travel:.6f};1" calcMode="linear" {timing}/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;{travel:.6f};{dwell:.6f};{fade:.6f};1" {timing}/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="{1.48*size:.2f};{.91*size:.2f};{.88*size:.2f};{1.39*size:.2f};{1.39*size:.2f}" keyTimes="0;.013;.081;{travel:.5f};1" {timing}/>
-        <circle r="22" fill="url(#flare-{color})" opacity="0">
-          <animate attributeName="opacity" values="0;0;.91;0;0" keyTimes="0;.049;.054;.059;1" {timing}/>
+        <animateTransform attributeName="transform" type="scale" values="{size:.3f};{narrow:.3f};{narrow:.3f};{size:.3f};{size:.3f}" keyTimes="0;{travel*.05:.6f};{travel*.967:.6f};{travel:.6f};1" {timing}/>
+        <circle r="16" fill="url(#flare-{color})" opacity="0">
+          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;{flash-.002:.6f};{flash:.6f};{flash+.002:.6f};1" {timing}/>
         </circle>
         <use href="#cell-{color}"/>
       </g>
@@ -143,6 +197,7 @@ def render(days):
     active = [(i, entry) for i, entry in enumerate(days) if entry.count]
     total = sum(entry.count for entry in days)
     background = base64.b64encode(BACKGROUND.read_bytes()).decode('ascii')
+    phase = starting_phase(days)
     gradients = {
         'green': ('#eefcbd', '#b5ee76', '#5cab64', '#397956'),
         'amber': ('#fff2c1', '#f8ce7e', '#e49044', '#a56538'),
@@ -150,7 +205,7 @@ def render(days):
     }
     svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
   <title id="title">Flow cytometry cutaway, animated with GitHub activity</title>
-  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each simulated cell represents an active contribution day, and its fluorescence and size reflect that day's contribution count. The public calendar contains {total:,} contributions across {len(active)} active days. Particles are magnified for visibility.</desc>
+  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each pulse of cells represents one active contribution day in chronological order. Packet size is logarithmically scaled to the day's contribution count, and fluorescence indicates its activity level. The public calendar contains {total:,} contributions across {len(active)} active days. Cells are confined to the fluid paths.</desc>
   <defs>
     <style>
       .still {{ display:none; }}
@@ -171,22 +226,27 @@ def render(days):
       <circle cx="5.5" cy="4.2" r=".8" fill="{light}" opacity=".82"/>
       <path d="M-6 -7Q-2 -10 2 -9" fill="none" stroke="white" stroke-width="1.15" opacity=".72" stroke-linecap="round"/>
     </g>''')
+    svg.append(fluid_mask())
     svg.append('  </defs>')
     svg.append(f'  <image x="10" y="148" width="2150" height="431" preserveAspectRatio="none" href="data:image/png;base64,{background}"/>')
-    # A static few sample cells keep the cutaway understandable with reduced motion.
+    # One stationary mask clips the entire overlay in apparatus coordinates.
+    svg.append('  <g mask="url(#fluid-lumen)">')
     svg.append('  <g class="still">')
     for index, (_, entry) in enumerate(active[:6]):
         color, _ = cell_path(entry, index)
-        x, y = 158 + (index % 3) * 32, 384 + (index // 3) * 31
-        svg.append(f'    <use href="#cell-{color}" transform="translate({x} {y}) scale(1.05)"/>')
-    for level, (_, _, tank_x, tank_y) in OUTLETS.items():
-        if level == 4:
-            continue
-        color = OUTLETS[level][0]
-        svg.append(f'    <use href="#cell-{color}" transform="translate({tank_x} {tank_y+7}) scale(1.1)"/>')
+        x, y = 158 + (index % 3) * 32, 391 + (index // 3) * 31
+        svg.append(f'    <use href="#cell-{color}" transform="translate({x} {y}) scale(.95)"/>')
+    for level in (1, 2, 3):
+        color, _, tank_y = OUTLETS[level]
+        svg.append(f'    <use href="#cell-{color}" transform="translate(1947 {tank_y}) scale(.95)"/>')
     svg.append('  </g>')
-    svg.extend(animated_cell(entry, date_index, len(days), index)
-               for index, (date_index, entry) in enumerate(active))
+    for index, (date_index, entry) in enumerate(active):
+        count = packet_size(entry.count)
+        svg.append(f'  <g data-date="{entry.date.isoformat()}" data-contributions="{entry.count}" data-cells="{count}">')
+        svg.extend(animated_cell(entry, date_index, len(days), index, member, count, phase)
+                   for member in range(count))
+        svg.append('  </g>')
+    svg.append('  </g>')
     svg.append('</svg>')
     return '\n'.join(svg) + '\n'
 
