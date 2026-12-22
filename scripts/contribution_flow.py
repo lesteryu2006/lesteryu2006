@@ -3,14 +3,13 @@
 
 import argparse
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date
 from html.parser import HTMLParser
 import math
 from pathlib import Path
 import re
 import subprocess
 from urllib.parse import quote
-from xml.sax.saxutils import escape
 
 
 @dataclass(frozen=True)
@@ -83,145 +82,142 @@ def load_calendar(username, input_file=None):
     return parser.days()
 
 
-WIDTH, HEIGHT = 860, 222
-LEFT, RIGHT = 52, 822
-TOP, DAY_SPACING = 86, 14
-COLORS = ['#41556d', '#408fa8', '#42bdbd', '#70d9ea', '#b8f4ff']
-RADII = [1.8, 3.2, 3.7, 4.3, 5.0]
+WIDTH, HEIGHT = 860, 172
+TAU = 2 * math.pi
 
 
-def grid_position(day, start, week_count):
-    offset = (day - start).days
-    column, row = divmod(offset, 7)
-    return LEFT + column * (RIGHT - LEFT) / max(1, week_count - 1), TOP + row * DAY_SPACING
+def add(a, b):
+    return tuple(x + y for x, y in zip(a, b))
 
 
-def weekly_field(days, start, week_count):
-    """Smooth activity density and its vertical center across nearby weeks."""
-    weights = [0.0] * week_count
-    moments = [0.0] * week_count
-    for entry in days:
-        week, row = divmod((entry.date - start).days, 7)
-        weight = math.log1p(entry.count)
-        weights[week] += weight
-        moments[week] += weight * (TOP + row * DAY_SPACING)
-    maximum = max(max(weights), 1)
-    centers, densities = [], []
-    for week in range(week_count):
-        neighbors = range(max(0, week - 2), min(week_count, week + 3))
-        kernel = [math.exp(-0.5 * ((other - week) / 1.05) ** 2) for other in neighbors]
-        mass = sum(weights[other] * factor for other, factor in zip(neighbors, kernel))
-        moment = sum(moments[other] * factor for other, factor in zip(neighbors, kernel))
-        centers.append(moment / mass if mass else TOP + 3 * DAY_SPACING)
-        densities.append(min(1, mass / (maximum * sum(kernel))))
-    return centers, densities
+def scale(factor, vector):
+    return tuple(factor * value for value in vector)
 
 
-def interpolate(values, position):
-    low = int(position)
-    high = min(low + 1, len(values) - 1)
-    mix = position - low
-    return values[low] * (1 - mix) + values[high] * mix
+def subtract(a, b):
+    return add(a, scale(-1, b))
 
 
-def streamline(index, centers, densities):
-    """Trace a flowing particle path that bends toward local activity peaks."""
-    base = TOP - 6 + index * 6.4
-    y = base
-    points = []
-    for sample in range(154):
-        progress = sample / 153
-        x = LEFT - 13 + progress * (RIGHT - LEFT + 26)
-        week = progress * (len(centers) - 1)
-        density = interpolate(densities, week)
-        center = interpolate(centers, week)
-        wave = math.sin(progress * 10.5 + index * 0.51) * (4 + 9 * density)
-        curl = math.sin(progress * 21 - index * 0.36) * (1.5 + 4 * density)
-        target = base + (center - base) * density * 0.32 + wave + curl
-        y += (target - y) * 0.25
-        points.append((x, y))
-    return 'M' + ' '.join(f'{x:.2f},{y:.2f}' for x, y in points)
+def cross(a, b):
+    return (a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0])
+
+
+def unit(vector):
+    return scale(1 / math.sqrt(sum(value * value for value in vector)), vector)
+
+
+def centerline(t, modulation):
+    """A closed (2, 3) torus knot, gently warped by the activity signal."""
+    radius = 2.15 + (0.67 + modulation) * math.cos(3 * t)
+    return (radius * math.cos(2 * t), radius * math.sin(2 * t), 0.72 * math.sin(3 * t))
+
+
+def field_line(t, phase, radius, modulation):
+    """Wind flux lines through the local normal plane of the closed centerline."""
+    center = centerline(t, modulation)
+    tangent = unit(subtract(centerline(t + .002, modulation), centerline(t - .002, modulation)))
+    normal = unit(cross(tangent, (0, 0, 1)))
+    binormal = cross(tangent, normal)
+    twist = phase + 2 * t
+    offset = add(scale(math.cos(twist), normal), scale(math.sin(twist), binormal))
+    return add(center, scale(radius, offset))
+
+
+def project(point):
+    """Oblique projection with its depth retained for the filament shading."""
+    x, y, z = point
+    angle = .92
+    horizontal = x * math.cos(angle) - y * math.sin(angle)
+    forward = x * math.sin(angle) + y * math.cos(angle)
+    return horizontal, forward * .32 - z * .65, forward * .78 + z * .28
+
+
+def path_data(points):
+    return 'M' + ' '.join(f'{x:.2f},{y:.2f}' for x, y, _ in points)
 
 
 def render(days):
-    first, last = days[0].date, days[-1].date
-    start = first - timedelta(days=(first.weekday() + 1) % 7)
-    week_count = (last - start).days // 7 + 1
-    centers, densities = weekly_field(days, start, week_count)
-    total = sum(entry.count for entry in days)
-    active = sum(entry.count > 0 for entry in days)
-    period = f'{first:%b %Y} – {last:%b %Y}'
+    # Contributions modulate the geometry and particle rate, without displaying a calendar.
+    activity = sum(math.log1p(entry.count) for entry in days) / len(days)
+    active_fraction = sum(entry.count > 0 for entry in days) / len(days)
+    modulation = .075 * math.tanh(activity / 2)
+    radius = .28 + .15 * active_fraction
+    line_count = 20
+    outer_count = 6
+    sample_count = 300
+    lines = []
+    for index in range(line_count + outer_count):
+        outer = index >= line_count
+        phase = TAU * ((index - line_count) / outer_count if outer else index / line_count)
+        tube_radius = radius + .24 if outer else radius
+        points = [project(field_line(sample * TAU / sample_count, phase, tube_radius, modulation))
+                  for sample in range(sample_count + 1)]
+        lines.append(points)
+
+    # Fit the full projected sculpture in a narrow, transparent strip.
+    all_points = [point for line in lines for point in line]
+    min_x, max_x = min(p[0] for p in all_points), max(p[0] for p in all_points)
+    min_y, max_y = min(p[1] for p in all_points), max(p[1] for p in all_points)
+    min_z, max_z = min(p[2] for p in all_points), max(p[2] for p in all_points)
+    x_scale = 718 / (max_x - min_x)
+    y_scale = 156 / (max_y - min_y)
+    center_x, center_y = (min_x + max_x) / 2, (min_y + max_y) / 2
+    paths = [[(WIDTH / 2 + (x - center_x) * x_scale,
+               HEIGHT / 2 + (y - center_y) * y_scale, z)
+              for x, y, z in line] for line in lines]
+
     svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="title description">
-  <title id="title">GitHub contribution flow field</title>
-  <desc id="description">{escape(period)}: {total:,} contributions on {active} active days. Each dot represents a day. Animated particle paths bend toward nearby activity.</desc>
-  <defs>
-    <linearGradient id="panel" x1="0" y1="0" x2="1" y2="1">
-      <stop stop-color="#23354a"/><stop offset=".52" stop-color="#132337"/><stop offset="1" stop-color="#101e30"/>
-    </linearGradient>
-    <radialGradient id="ambient">
-      <stop stop-color="#48c3e0" stop-opacity=".18"/><stop offset="1" stop-color="#48c3e0" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="stream" x1="0" y1="0" x2="1" y2="0">
-      <stop stop-color="#6d8aeb" stop-opacity=".4"/><stop offset=".42" stop-color="#55dbdc"/><stop offset="1" stop-color="#7fafff" stop-opacity=".8"/>
-    </linearGradient>
-    <clipPath id="field"><rect x="38" y="76" width="796" height="107" rx="5"/></clipPath>
-    <style>
-      text {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }}
-      .static-stream {{ fill: none; stroke: url(#stream); stroke-width: .8; opacity: .42; }}
-      .particle {{ fill: none; stroke: #94f1ff; stroke-linecap: round; stroke-width: 1.45; stroke-dasharray: 2 75 8 115; opacity: .82; animation: drift 7s linear infinite; }}
-      .pulse {{ animation: pulse 3.8s ease-in-out infinite; }}
-      @keyframes drift {{ to {{ stroke-dashoffset: -200; }} }}
-      @keyframes pulse {{ 0%, 100% {{ opacity: .58; }} 50% {{ opacity: 1; }} }}
-      @media (prefers-reduced-motion: reduce) {{ .particle {{ display: none; }} .pulse {{ animation: none; opacity: .82; }} }}
-    </style>
-  </defs>
-  <rect x=".7" y=".7" width="858.6" height="220.6" rx="12" fill="url(#panel)" stroke="#425771" stroke-width="1.4"/>
-  <text x="23" y="29" font-size="20" font-weight="650" fill="#eef8ff">Contribution flow</text>
-  <text x="23" y="46" font-size="11.3" fill="#a2b6d1">Particle field driven by GitHub activity · {escape(period)}</text>
-  <text x="835" y="29" text-anchor="end" font-size="22" font-weight="650" fill="#b8f4ff">{total:,}</text>
-  <text x="835" y="46" text-anchor="end" font-size="11.3" fill="#a2b6d1">contributions · {active} active days</text>
-  <rect x="38" y="76" width="796" height="107" rx="5" fill="#101c2a" fill-opacity=".66" stroke="#31445b" stroke-width=".7"/>
-  <g clip-path="url(#field)">''']
-    # Soft density highlights provide a static representation of the vector field.
-    for week, density in enumerate(densities):
-        if density > 0.27:
-            x = LEFT + week * (RIGHT - LEFT) / max(1, week_count - 1)
-            svg.append(f'    <ellipse cx="{x:.1f}" cy="{centers[week]:.1f}" rx="33" ry="42" fill="url(#ambient)" opacity="{density:.2f}"/>')
-    for row in range(7):
-        y = TOP + row * DAY_SPACING
-        svg.append(f'    <path d="M38 {y}H834" stroke="#5f7693" stroke-width=".5" opacity=".12"/>')
-    for i in range(17):
-        path = streamline(i, centers, densities)
-        svg.append(f'    <path class="static-stream" d="{path}"/>')
-        if i % 2 == 0:
-            delay = -(i * 1.43 % 9)
-            svg.append(f'    <path class="particle" pathLength="1000" d="{path}" style="animation-duration:{6.1 + i * .28:.2f}s;animation-delay:{delay:.2f}s"/>')
-    # Overlay the calendar's real day-level observations above the simulations.
-    for entry in days:
-        x, y = grid_position(entry.date, start, week_count)
-        radius = RADII[entry.level]
-        if entry.level >= 3:
-            svg.append(f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{radius+2.5}" fill="{COLORS[entry.level]}" opacity=".13"/>')
-        opacity = '.48' if entry.level == 0 else '.86'
-        svg.append(f'    <circle cx="{x:.1f}" cy="{y:.1f}" r="{radius}" fill="{COLORS[entry.level]}" opacity="{opacity}"/>')
-        if entry.level == 4:
-            svg.append(f'    <circle class="pulse" cx="{x:.1f}" cy="{y:.1f}" r="{radius+1.6}" fill="none" stroke="{COLORS[entry.level]}" stroke-width=".65" style="animation-delay:-{(entry.date.toordinal()%29)*.13:.2f}s"/>')
+  <title id="title">Braided particle flow through a torus knot</title>
+  <desc id="description">An animated, magnetic-field-inspired particle ribbon. Its shape and particle speed respond to public GitHub activity.</desc>
+  <style>
+    .filament {{ fill: none; stroke: #326d80; stroke-linecap: round; }}
+    .front {{ stroke: #216b79; }}
+    .outer {{ stroke: #597e9b; }}
+    .particle {{ fill: #217b8b; }}
+    .tracer {{ fill: none; stroke: #3192a0; stroke-linecap: round; stroke-width: 1.2; opacity: .8; stroke-dasharray: 7 993; animation: orbit linear infinite; }}
+    @keyframes orbit {{ to {{ stroke-dashoffset: -1000; }} }}
+    @media (prefers-color-scheme: dark) {{
+      .filament {{ stroke: #86b4c4; }}
+      .front {{ stroke: #a0d6d1; }}
+      .outer {{ stroke: #7f9dbd; }}
+      .particle {{ fill: #c3f8ed; }}
+      .tracer {{ stroke: #a7eddf; }}
+    }}
+    @media (prefers-reduced-motion: reduce) {{ .motion {{ display: none; }} }}
+  </style>''']
+
+    # Sort short portions by depth so the overlapping filaments read as a 3-D sculpture.
+    segments = []
+    for index, points in enumerate(paths):
+        outer = index >= line_count
+        for offset in range(0, sample_count, 15):
+            portion = points[offset:offset + 16]
+            depth = sum(p[2] for p in portion) / len(portion)
+            normalized = (depth - min_z) / (max_z - min_z)
+            opacity = (.12 + .16 * normalized) if outer else (.23 + .40 * normalized)
+            width = .5 if outer else .64 + .19 * normalized
+            style = 'outer' if outer else 'front' if normalized > .5 else ''
+            segments.append((depth, f'  <path class="filament {style}" d="{path_data(portion)}" stroke-width="{width:.2f}" opacity="{opacity:.3f}"/>'))
+    svg.extend(element for _, element in sorted(segments))
+
+    # A few point particles and longer traces drift along the closed flux lines.
+    particle_count = 8 + round(active_fraction * 12)
+    svg.append('  <defs>')
+    for i in range(particle_count):
+        index = i * line_count // particle_count
+        svg.append(f'    <path id="orbit-{i}" pathLength="1000" d="{path_data(paths[index])}Z"/>')
+    svg.append('  </defs>')
+    svg.append('  <g class="motion">')
+    for i in range(particle_count):
+        duration = 15.5 - 4.0 * math.tanh(activity / 2) + (i % 5) * 1.06
+        delay = -((i * 2.73) % duration)
+        size = 1.35 + .35 * (i % 3 == 0)
+        svg.append(f'    <circle class="particle" r="{size:.2f}" opacity=".94"><animateMotion dur="{duration:.2f}s" begin="{delay:.2f}s" repeatCount="indefinite"><mpath href="#orbit-{i}"/></animateMotion></circle>')
+        if i % 3 == 0:
+            svg.append(f'    <use href="#orbit-{i}" class="tracer" style="animation-duration:{duration:.2f}s;animation-delay:{delay:.2f}s"/>')
     svg.append('  </g>')
-    # Calendar labels use week-aligned positions and avoid month-label overlap.
-    previous_x = -100
-    for entry in days:
-        if entry.date.day == 1:
-            x, _ = grid_position(entry.date, start, week_count)
-            if x - previous_x >= 31 and x < RIGHT - 6:
-                svg.append(f'  <text x="{x:.1f}" y="69" font-size="10.5" fill="#b0c4d9">{entry.date:%b}</text>')
-                previous_x = x
-    for label, row in [('M', 1), ('W', 3), ('F', 5)]:
-        svg.append(f'  <text x="27" y="{TOP+row*DAY_SPACING+3.6:.1f}" text-anchor="middle" font-size="10" fill="#99aec8">{label}</text>')
-    svg.append('  <text x="23" y="207" font-size="10.5" fill="#a2b6d1">Each node is one day · Paths bend toward local activity.</text>')
-    svg.append('  <text x="699" y="207" font-size="10.5" text-anchor="end" fill="#a2b6d1">Less</text>')
-    for level, color in enumerate(COLORS):
-        svg.append(f'  <circle cx="{716+level*18}" cy="203.2" r="{RADII[level]}" fill="{color}"/>')
-    svg.append('  <text x="835" y="207" font-size="10.5" text-anchor="end" fill="#a2b6d1">More</text>')
     svg.append('</svg>')
     return '\n'.join(svg) + '\n'
 

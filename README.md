@@ -2,7 +2,7 @@ I've built software for various AI startups and for projects in healthcare, scie
 
 Work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
 
-![Animated particle flow field visualizing my GitHub contribution calendar](assets/contribution-flow.svg)
+![Braided particle flux simulation](assets/contribution-flow.svg)
 
 | Area | Languages and Tools |
 | --- | --- |
@@ -16,4 +16,4 @@ Work spans web and mobile apps, internal platforms and dashboards, research and 
 | **Backend&nbsp;and&nbsp;Databases** | ![FastAPI](assets/tools/fastapi.svg) ![Pydantic](assets/tools/pydantic.svg) ![PostgreSQL](assets/tools/postgresql.svg) ![Firebase](assets/tools/firebase.svg) ![Firestore](assets/tools/firestore.svg) |
 | **Automation&nbsp;and&nbsp;Testing** | ![Bash](assets/tools/bash.svg) ![GitHub Actions](assets/tools/github-actions.svg) ![Docker](assets/tools/docker.svg) ![Playwright](assets/tools/playwright.svg) ![Vitest](assets/tools/vitest.svg) |
 
-Many of my projects are private or available upon request. If a current or past project would be useful to you, [ask me about access](mailto:lesteryu0@gmail.com?subject=Current%20and%20Past%20Software).
+Many of my projects are private or available upon request. If a current or past project would be useful to you, [ask me about access](https://lester-yu.com/#contact).
