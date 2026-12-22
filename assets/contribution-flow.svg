@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="172" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
   <title id="title">Flow cytometry cutaway, animated with GitHub activity</title>
-  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each simulated cell represents an active contribution day, and its fluorescence and size reflect that day's contribution count. The public calendar contains 2,725 contributions across 199 active days. Particles are magnified for visibility.</desc>
+  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each simulated cell represents an active contribution day, and its fluorescence and size reflect that day's contribution count. The public calendar contains 2,726 contributions across 199 active days. Particles are magnified for visibility.</desc>
   <defs>
     <style>
       .still { display:none; }
@@ -2239,11 +2239,11 @@
         <use href="#cell-green"/>
       </g>
     </g>
-    <g class="moving" data-contributions="3" opacity="0">
+    <g class="moving" data-contributions="4" opacity="0">
       <animateMotion path="M184 408 C209 408 249 384 291 384 H502 C587 383 650 385 713 384 H1394 C1500 384 1610 267 1760 267 H1874 Q1900 272 1951 272" keyPoints="0;1;1" keyTimes="0;0.10625;1" calcMode="linear" dur="48.0s" begin="-38.945s" repeatCount="indefinite"/>
       <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.004;0.10625;0.13750;0.14583;1" dur="48.0s" begin="-38.945s" repeatCount="indefinite"/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="1.36;0.83;0.81;1.28;1.28" keyTimes="0;.013;.081;0.10625;1" dur="48.0s" begin="-38.945s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="scale" values="1.38;0.85;0.82;1.29;1.29" keyTimes="0;.013;.081;0.10625;1" dur="48.0s" begin="-38.945s" repeatCount="indefinite"/>
         <circle r="22" fill="url(#flare-green)" opacity="0">
           <animate attributeName="opacity" values="0;0;.91;0;0" keyTimes="0;.049;.054;.059;1" dur="48.0s" begin="-38.945s" repeatCount="indefinite"/>
         </circle>
