@@ -1,0 +1,34 @@
+name: Refresh contribution flow
+
+on:
+  schedule:
+    - cron: '27 13 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: contribution-flow
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: main
+      - name: Render public contribution calendar
+        run: python3 scripts/contribution_flow.py --user lesteryu2006 --output assets/contribution-flow.svg
+      - name: Publish refreshed animation
+        run: |
+          if git diff --quiet -- assets/contribution-flow.svg; then
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add assets/contribution-flow.svg
+          git commit -m 'Refresh contribution flow animation'
+          git push origin main
