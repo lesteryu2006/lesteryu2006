@@ -84,111 +84,132 @@ def load_calendar(username, input_file=None):
 
 
 WIDTH, HEIGHT = 860, 172
-CYCLE_SECONDS = 72.0
-TRANSIT_SECONDS = 5.4
-HOLD_SECONDS = 1.8
+CYCLE_SECONDS = 90.0
+TRANSIT_SECONDS = 6.15
+HOLD_SECONDS = 2.8
+ROUTE_VARIANTS = 12
 BACKGROUND = Path(__file__).resolve().parents[1] / 'assets' / 'cytometer-cutaway.png'
 
-# The coordinates below are traced from the actual glass lumens in the background artwork.
-# Use short, measured segments instead of a single approximating curve that cuts across tubing.
-COMMON_PATH = [(247, 384), (350, 384), (504, 384), (706, 385),
-               (900, 385), (1077, 385), (1260, 385), (1392, 385)]
-UPPER_PATH = [(1392, 385), (1425, 379), (1450, 376), (1475, 371),
-              (1500, 365), (1525, 357), (1550, 348), (1575, 337),
-              (1600, 324), (1625, 311), (1650, 298), (1675, 286),
-              (1700, 276), (1725, 270), (1750, 266), (1775, 265),
-              (1810, 265), (1895, 265)]
-MIDDLE_PATH = [(1392, 385), (1425, 384), (1450, 384), (1475, 383),
-               (1500, 381), (1525, 379), (1550, 376), (1575, 374),
-               (1600, 372), (1650, 371), (1700, 370), (1750, 370),
-               (1810, 372), (1895, 372)]
-LOWER_PATH = [(1392, 385), (1425, 393), (1450, 397), (1475, 402),
-              (1500, 408), (1525, 416), (1550, 425), (1575, 436),
-              (1600, 447), (1625, 458), (1650, 467), (1675, 473),
-              (1700, 476), (1725, 477), (1750, 477), (1810, 476), (1895, 476)]
-OUTLETS = {
-    1: ('green', UPPER_PATH, 280),
-    2: ('amber', MIDDLE_PATH, 387),
-    3: ('violet', LOWER_PATH, 491),
-    4: ('violet', LOWER_PATH, 491),
+# Measured centers of the glass channels in the generated artwork. Each outlet
+# departs the common channel at the actual three-way junction, under the connector.
+TRUNK = [(247, 384), (350, 384), (504, 384), (706, 385),
+         (900, 385), (1077, 385), (1260, 385), (1338, 385)]
+UPPER_PATH = [(1338, 385), (1370, 381), (1400, 379), (1425, 377),
+              (1450, 377), (1475, 375), (1500, 370), (1525, 363),
+              (1550, 355), (1575, 345), (1600, 332), (1625, 318),
+              (1650, 305), (1675, 292), (1700, 281), (1725, 274),
+              (1750, 271), (1780, 270), (1810, 269), (1896, 269)]
+MIDDLE_PATH = [(1338, 385), (1370, 385), (1400, 385), (1425, 385),
+               (1450, 385), (1475, 385), (1500, 384), (1525, 382),
+               (1550, 381), (1575, 379), (1600, 377), (1650, 373),
+               (1700, 370), (1750, 369), (1810, 372), (1896, 372)]
+LOWER_PATH = [(1338, 385), (1370, 389), (1400, 391), (1425, 392),
+              (1450, 393), (1475, 395), (1500, 399), (1525, 404),
+              (1550, 411), (1575, 419), (1600, 427), (1625, 438),
+              (1650, 449), (1675, 459), (1700, 467), (1725, 472),
+              (1750, 475), (1780, 475), (1810, 476), (1896, 476)]
+
+# Three contribution intensity bins, each with its own physical outlet, vessel,
+# and green shade. The reservoirs share no outlet masks.
+SORTS = {
+    'low': {'levels': (1,), 'path': UPPER_PATH, 'bounds': (1905, 230, 94, 65),
+            'bottom': 292, 'color': '#aceebb', 'gradient': ('#e4ffe9', '#aceebb', '#6cc987', '#398653')},
+    'medium': {'levels': (2,), 'path': MIDDLE_PATH, 'bounds': (1905, 337, 94, 65),
+               'bottom': 399, 'color': '#4ac26b', 'gradient': ('#c5ffd0', '#4ac26b', '#2b9350', '#176635')},
+    'high': {'levels': (3, 4), 'path': LOWER_PATH, 'bounds': (1905, 442, 94, 65),
+             'bottom': 504, 'color': '#116329', 'gradient': ('#81e995', '#238636', '#116329', '#073b1a')},
 }
+LEVEL_TO_SORT = {level: name for name, sort in SORTS.items() for level in sort['levels']}
 
 
-def polyline(points):
-    return 'M' + ' L'.join(f'{x} {y}' for x, y in points)
+def path_through(points):
+    """Convert measured points to tangent-continuous cubic segments."""
+    commands = [f'M{points[0][0]} {points[0][1]}']
+    for index in range(len(points) - 1):
+        before = points[max(0, index - 1)]
+        start = points[index]
+        end = points[index + 1]
+        after = points[min(len(points) - 1, index + 2)]
+        # The neighboring points set the incoming/outgoing tangents. Restrict
+        # the controls to the local segment for these closely traced channels.
+        c1 = tuple(start[a] + (end[a] - before[a]) / 6 for a in range(2))
+        c2 = tuple(end[a] - (after[a] - start[a]) / 6 for a in range(2))
+        commands.append(f'C{c1[0]:.2f} {c1[1]:.2f} {c2[0]:.2f} {c2[1]:.2f} {end[0]} {end[1]}')
+    return ' '.join(commands)
 
 
-def fluid_mask():
-    # The mask hides cells at opaque fittings and prevents any part of a cell from
-    # appearing outside the sample bottle, glass channel, or collection vessel.
-    paths = [COMMON_PATH, UPPER_PATH, MIDDLE_PATH, LOWER_PATH]
-    svg = ['    <mask id="fluid-lumen" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="10" y="148" width="2150" height="431" style="mask-type:luminance">',
+def fluid_mask(name, sort):
+    # A separate mask for each shade ensures that a cell cannot show in a different
+    # outlet or collector. Opaque metal couplings hide the cell during passage.
+    x, y, width, height = sort['bounds']
+    path = path_through(TRUNK + sort['path'][1:])
+    svg = [f'    <mask id="lumen-{name}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="10" y="148" width="2150" height="431" style="mask-type:luminance">',
            '      <rect x="10" y="148" width="2150" height="431" fill="black"/>',
-           '      <rect x="122" y="368" width="132" height="100" rx="10" fill="white"/>']
-    for path in paths:
-        svg.append(f'      <path d="{polyline(path)}" fill="none" stroke="white" stroke-width="10.5" stroke-linecap="round" stroke-linejoin="round"/>')
-    for y in (228, 335, 440):
-        svg.append(f'      <rect x="1904" y="{y}" width="95" height="65" rx="8" fill="white"/>')
-    # Couplings are opaque. A cell should disappear while crossing them and reappear in the next glass segment.
+           '      <rect x="125" y="370" width="128" height="95" rx="9" fill="white"/>',
+           f'      <path d="{path}" fill="none" stroke="white" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round"/>',
+           f'      <rect x="{x}" y="{y}" width="{width}" height="{height}" rx="7" fill="white"/>']
     fittings = [(269, 364, 87, 39), (880, 353, 36, 60), (1224, 353, 42, 60),
                 (1811, 245, 85, 41), (1811, 349, 85, 45), (1811, 454, 85, 45)]
-    for x, y, width, height in fittings:
-        svg.append(f'      <rect x="{x}" y="{y}" width="{width}" height="{height}" fill="black"/>')
+    for left, top, span, height in fittings:
+        svg.append(f'      <rect x="{left}" y="{top}" width="{span}" height="{height}" fill="black"/>')
     svg.append('    </mask>')
     return '\n'.join(svg)
 
 
-def cell_path(entry, index):
-    color, outlet, tank_y = OUTLETS[entry.level]
-    inlet_y = 406 + (index % 5 - 2) * 10
-    inlet_x = 171 + (index % 3) * 12
-    tank_x = 1950 + (index % 5 - 2) * 9
-    tank_y += (index % 3 - 1) * 7
-    path = (f'M{inlet_x} {inlet_y} Q222 {inlet_y} 247 384 '
-            + ' L'.join([''] + [f'{x} {y}' for x, y in COMMON_PATH[1:] + outlet[1:]])
-            + f' Q1919 {outlet[-1][1]} {tank_x} {tank_y}')
-    return color, path
+def cell_path(name, index):
+    sort = SORTS[name]
+    inlet_y = 406 + (index % 5 - 2) * 9
+    inlet_x = 167 + (index % 4) * 10
+    tank_x = 1937 + (index % 7) * 6
+    tank_y = sort['bottom'] - 16 + (index % 4) * 2
+    end_x, end_y = sort['path'][-1]
+    points = [(inlet_x, inlet_y), (222, inlet_y - 2)] + TRUNK + sort['path'][1:]
+    # Turn naturally down into the liquid, inside the matching glass vial.
+    points += [(1916, end_y), (tank_x, tank_y)]
+    return path_through(points)
 
 
 def packet_size(count):
-    # Daily bursts are compressed logarithmically so busy days remain legible.
-    return min(7, 1 + int(math.log2(count)))
+    # One chronological pulse per active day; a busier day makes a larger burst.
+    return min(8, math.ceil(math.sqrt(count)))
 
 
 def starting_phase(days):
-    # Begin around a real period with diverse activity levels so sorting is visible
-    # immediately. The complete rolling year then repeats in chronological order.
+    # Open on a real period with all three intensity classes visible, then continue
+    # through the public calendar in chronological order.
     window = 28
     def score(start):
         segment = days[start:start + window]
-        groups = {min(entry.level, 3) for entry in segment if entry.count}
+        groups = {LEVEL_TO_SORT[entry.level] for entry in segment if entry.count}
         return len(groups), sum(entry.count > 0 for entry in segment), sum(entry.count for entry in segment)
     best = max(range(len(days) - window + 1), key=score)
     return CYCLE_SECONDS * (best + window - 3) / len(days)
 
 
-def animated_cell(entry, date_index, day_count, index, cell_index, count, phase):
-    color, path = cell_path(entry, index + cell_index)
+def animated_cell(entry, name, day_index, day_count, index, member, count, phase):
+    variant = (index + member) % ROUTE_VARIANTS
     day_slot = CYCLE_SECONDS / day_count
-    launch = day_slot * (date_index + (cell_index + .5) / count)
+    # Preserve a small gap between daily cohorts, including consecutive active days.
+    launch = day_slot * (day_index + .11 + .75 * (member + .5) / count)
     begin = -(CYCLE_SECONDS - launch + phase)
     travel = TRANSIT_SECONDS / CYCLE_SECONDS
     dwell = (TRANSIT_SECONDS + HOLD_SECONDS) / CYCLE_SECONDS
-    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .5) / CYCLE_SECONDS
+    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .65) / CYCLE_SECONDS
     timing = f'dur="{CYCLE_SECONDS}s" begin="{begin:.3f}s" repeatCount="indefinite"'
-    size = .91 + .09 * min(1.0, math.log1p(entry.count) / math.log(100))
-    # Small cells in the capillary, magnified cells only in the roomy sample and collection vessels.
-    narrow = .42 * size
-    flash = travel * .515
+    size = .92 + .08 * min(1.0, math.log1p(entry.count) / math.log(100))
+    narrow = .35 * size
+    flash = travel * .53
+    # Ease into the constriction, accelerate through the glass, and slow in the
+    # collection liquid. The spline geometry keeps the direction continuous.
     return f'''    <g class="moving" opacity="0">
-      <animateMotion path="{path}" keyPoints="0;1;1" keyTimes="0;{travel:.6f};1" calcMode="linear" {timing}/>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;{travel:.6f};{dwell:.6f};{fade:.6f};1" {timing}/>
+      <animateMotion keyPoints="0;.10;.76;1;1" keyTimes="0;{travel*.18:.6f};{travel*.72:.6f};{travel:.6f};1" calcMode="spline" keySplines=".37 0 .70 1;.24 .22 .76 .78;.25 .45 .80 1;0 0 1 1" {timing}><mpath href="#route-{name}-{variant}"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.003;{travel:.6f};{dwell:.6f};{fade:.6f};1" {timing}/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="{size:.3f};{narrow:.3f};{narrow:.3f};{size:.3f};{size:.3f}" keyTimes="0;{travel*.05:.6f};{travel*.967:.6f};{travel:.6f};1" {timing}/>
-        <circle r="16" fill="url(#flare-{color})" opacity="0">
-          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;{flash-.002:.6f};{flash:.6f};{flash+.002:.6f};1" {timing}/>
+        <animateTransform attributeName="transform" type="scale" values="{size:.3f};{narrow:.3f};{narrow:.3f};{size:.3f};{size:.3f}" keyTimes="0;{travel*.09:.6f};{travel*.94:.6f};{travel:.6f};1" {timing}/>
+        <circle r="15" fill="url(#flare-{name})" opacity="0">
+          <animate attributeName="opacity" values="0;0;.72;0;0" keyTimes="0;{flash-.002:.6f};{flash:.6f};{flash+.002:.6f};1" {timing}/>
         </circle>
-        <use href="#cell-{color}"/>
+        <use href="#cell-{name}"/>
       </g>
     </g>'''
 
@@ -198,55 +219,73 @@ def render(days):
     total = sum(entry.count for entry in days)
     background = base64.b64encode(BACKGROUND.read_bytes()).decode('ascii')
     phase = starting_phase(days)
-    gradients = {
-        'green': ('#eefcbd', '#b5ee76', '#5cab64', '#397956'),
-        'amber': ('#fff2c1', '#f8ce7e', '#e49044', '#a56538'),
-        'violet': ('#e9e6ff', '#c6adf8', '#9a76dd', '#64569b'),
-    }
+    buckets = {name: [(i, entry) for i, entry in active if LEVEL_TO_SORT[entry.level] == name]
+               for name in SORTS}
+    bucket_counts = {name: sum(entry.count for _, entry in entries) for name, entries in buckets.items()}
+    largest = max(1, *bucket_counts.values())
     svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
-  <title id="title">Flow cytometry cutaway, animated with GitHub activity</title>
-  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each pulse of cells represents one active contribution day in chronological order. Packet size is logarithmically scaled to the day's contribution count, and fluorescence indicates its activity level. The public calendar contains {total:,} contributions across {len(active)} active days. Cells are confined to the fluid paths.</desc>
+  <title id="title">GitHub contribution flow cytometry</title>
+  <desc id="description">Daily contribution packets flow through a transparent cytometry cutaway in chronological order. Light mint is low activity and sorts to the upper vial, vivid green is medium activity and sorts to the middle vial, and forest green is high activity and sorts to the bottom vial. Packet size reflects contribution count, with larger packets compressed for readability. Collector liquid depth reflects total contributions in its intensity class. The public calendar contains {total:,} contributions across {len(active)} active days.</desc>
   <defs>
     <style>
       .still {{ display:none; }}
       @media (prefers-reduced-motion:reduce) {{ .moving {{ display:none; }} .still {{ display:inline; }} }}
     </style>''']
-    for name, (light, middle, border, nucleus) in gradients.items():
-        svg.append(f'''    <radialGradient id="membrane-{name}" cx=".32" cy=".29" r=".81">
-      <stop stop-color="{light}"/><stop offset=".43" stop-color="{middle}"/><stop offset=".86" stop-color="{border}"/><stop offset="1" stop-color="{nucleus}"/>
+    for name, sort in SORTS.items():
+        light, middle, border, nucleus = sort['gradient']
+        svg.append(f'''    <radialGradient id="membrane-{name}" cx=".31" cy=".28" r=".82">
+      <stop stop-color="{light}"/><stop offset=".42" stop-color="{middle}"/><stop offset=".84" stop-color="{border}"/><stop offset="1" stop-color="{nucleus}"/>
     </radialGradient>
     <radialGradient id="flare-{name}">
       <stop stop-color="{light}" stop-opacity=".9"/><stop offset=".48" stop-color="{middle}" stop-opacity=".42"/><stop offset="1" stop-color="{middle}" stop-opacity="0"/>
     </radialGradient>
     <g id="cell-{name}">
-      <circle r="10.8" fill="url(#membrane-{name})" stroke="{light}" stroke-width="1.05"/>
+      <circle r="10.8" fill="url(#membrane-{name})" stroke="{light}" stroke-width="1.1"/>
       <ellipse cx="1" cy=".85" rx="5.7" ry="5.1" fill="{nucleus}" opacity=".82"/>
       <ellipse cx="-.9" cy="-.7" rx="3.5" ry="2.7" fill="{middle}" opacity=".6"/>
       <circle cx="-5.5" cy="-2.5" r="1" fill="{light}" opacity=".9"/>
       <circle cx="5.5" cy="4.2" r=".8" fill="{light}" opacity=".82"/>
       <path d="M-6 -7Q-2 -10 2 -9" fill="none" stroke="white" stroke-width="1.15" opacity=".72" stroke-linecap="round"/>
     </g>''')
-    svg.append(fluid_mask())
+        svg.append(fluid_mask(name, sort))
+        for variant in range(ROUTE_VARIANTS):
+            svg.append(f'    <path id="route-{name}-{variant}" d="{cell_path(name, variant)}"/>')
     svg.append('  </defs>')
     svg.append(f'  <image x="10" y="148" width="2150" height="431" preserveAspectRatio="none" href="data:image/png;base64,{background}"/>')
-    # One stationary mask clips the entire overlay in apparatus coordinates.
-    svg.append('  <g mask="url(#fluid-lumen)">')
-    svg.append('  <g class="still">')
-    for index, (_, entry) in enumerate(active[:6]):
-        color, _ = cell_path(entry, index)
-        x, y = 158 + (index % 3) * 32, 391 + (index // 3) * 31
-        svg.append(f'    <use href="#cell-{color}" transform="translate({x} {y}) scale(.95)"/>')
-    for level in (1, 2, 3):
-        color, _, tank_y = OUTLETS[level]
-        svg.append(f'    <use href="#cell-{color}" transform="translate(1947 {tank_y}) scale(.95)"/>')
-    svg.append('  </g>')
-    for index, (date_index, entry) in enumerate(active):
-        count = packet_size(entry.count)
-        svg.append(f'  <g data-date="{entry.date.isoformat()}" data-contributions="{entry.count}" data-cells="{count}">')
-        svg.extend(animated_cell(entry, date_index, len(days), index, member, count, phase)
-                   for member in range(count))
+
+    # Each matching vessel has a subtle green liquid level derived from the sum
+    # of its contributions. The color acts as a visual key without added labels.
+    for name, sort in SORTS.items():
+        count = bucket_counts[name]
+        if not count:
+            continue
+        fill_height = 8 + 19 * count / largest
+        upper = sort['bottom'] - fill_height
+        svg.append(f'  <g mask="url(#lumen-{name})">')
+        svg.append(f'    <path d="M1906 {upper:.2f} Q1952 {upper+5:.2f} 1998 {upper:.2f} L1998 {sort["bottom"]} Q1952 {sort["bottom"]+4} 1906 {sort["bottom"]}Z" fill="{sort["color"]}" opacity=".28"/>')
+        svg.append(f'    <path d="M1906 {upper:.2f} Q1952 {upper+5:.2f} 1998 {upper:.2f}" stroke="{sort["gradient"][0]}" stroke-width="1.2" fill="none" opacity=".65"/>')
         svg.append('  </g>')
+
+    # The static reduced-motion view contains only cells in their own vessels.
+    svg.append('  <g class="still">')
+    for name in SORTS:
+        sort = SORTS[name]
+        svg.append(f'    <g mask="url(#lumen-{name})">')
+        for index in range(min(4, len(buckets[name]))):
+            svg.append(f'      <use href="#cell-{name}" transform="translate({1927+index*14} {sort["bottom"]-10+(index%2)*4}) scale(.72)"/>')
+        svg.append('    </g>')
     svg.append('  </g>')
+
+    # Separate stationary masks make it impossible for one sort to appear in another outlet.
+    for name, entries in buckets.items():
+        svg.append(f'  <g data-sort="{name}" mask="url(#lumen-{name})">')
+        for date_index, entry in entries:
+            count = packet_size(entry.count)
+            svg.append(f'  <g data-date="{entry.date.isoformat()}" data-contributions="{entry.count}" data-cells="{count}">')
+            svg.extend(animated_cell(entry, name, date_index, len(days), date_index, member, count, phase)
+                       for member in range(count))
+            svg.append('  </g>')
+        svg.append('  </g>')
     svg.append('</svg>')
     return '\n'.join(svg) + '\n'
 
