@@ -84,9 +84,13 @@ def load_calendar(username, input_file=None):
 
 
 WIDTH, HEIGHT = 860, 172
-CYCLE_SECONDS = 90.0
+ACTIVE_SECONDS = 80.0
 TRANSIT_SECONDS = 6.15
 HOLD_SECONDS = 2.8
+DRAIN_START = 90.0
+DRAIN_END = 94.5
+CYCLE_SECONDS = 96.0
+MAX_FILL_HEIGHT = 48.0
 ROUTE_VARIANTS = 12
 BACKGROUND = Path(__file__).resolve().parents[1] / 'assets' / 'cytometer-cutaway.png'
 
@@ -183,14 +187,82 @@ def starting_phase(days):
         groups = {LEVEL_TO_SORT[entry.level] for entry in segment if entry.count}
         return len(groups), sum(entry.count > 0 for entry in segment), sum(entry.count for entry in segment)
     best = max(range(len(days) - window + 1), key=score)
-    return CYCLE_SECONDS * (best + window - 3) / len(days)
+    # Begin near the final arrivals so the natural emptying cycle is seen promptly.
+    return max(ACTIVE_SECONDS * (best + window - 3) / len(days), DRAIN_START - 12)
+
+
+def launch_time(day_index, day_count, member, count):
+    """A small gap between chronologically ordered daily sample packets."""
+    day_slot = ACTIVE_SECONDS / day_count
+    return day_slot * (day_index + .11 + .75 * (member + .5) / count)
+
+
+def collector_frames(entries, day_count, largest):
+    """Integrate each contribution into its collector when its cell arrives."""
+    arrivals = []
+    for day_index, entry in entries:
+        cells = packet_size(entry.count)
+        volume = entry.count / cells
+        for member in range(cells):
+            arrivals.append((launch_time(day_index, day_count, member, cells) + TRANSIT_SECONDS, volume))
+    arrivals.sort()
+    frames = [(0.0, 0.0)]
+    cumulative = 0.0
+    for index, (arrival, volume) in enumerate(arrivals):
+        following = arrivals[index + 1][0] if index + 1 < len(arrivals) else DRAIN_START
+        # Keep the liquid steady between arrivals and ease the next increment into the vessel.
+        rise = min(.18, .8 * (following - arrival))
+        frames.append((arrival, MAX_FILL_HEIGHT * cumulative / largest))
+        cumulative += volume
+        frames.append((arrival + rise, MAX_FILL_HEIGHT * cumulative / largest))
+    final_height = MAX_FILL_HEIGHT * cumulative / largest
+    frames.append((DRAIN_START, final_height))
+    # Smooth-step draining avoids a jump at the loop boundary.
+    for step in range(1, 13):
+        progress = step / 12
+        drained = progress * progress * (3 - 2 * progress)
+        frames.append((DRAIN_START + progress * (DRAIN_END - DRAIN_START), final_height * (1 - drained)))
+    frames.append((CYCLE_SECONDS, 0.0))
+    return frames
+
+
+def liquid_paths(bottom, height):
+    upper = bottom - height
+    curve = min(4.5, .25 * height)
+    meniscus = f'M1906 {upper:.3f} Q1952 {upper + curve:.3f} 1998 {upper:.3f}'
+    body = f'{meniscus} L1998 {bottom} Q1952 {bottom + curve:.3f} 1906 {bottom}Z'
+    return body, meniscus
+
+
+def animated_collector(name, sort, entries, day_count, largest, phase):
+    frames = collector_frames(entries, day_count, largest)
+    key_times = ';'.join(f'{time / CYCLE_SECONDS:.7f}' for time, _ in frames)
+    bodies, menisci = zip(*(liquid_paths(sort['bottom'], height) for _, height in frames))
+    opacities = ';'.join(f'{min(.72, height * .22):.3f}' for _, height in frames)
+    timing = f'dur="{CYCLE_SECONDS}s" begin="{-phase:.3f}s" repeatCount="indefinite" calcMode="linear" keyTimes="{key_times}"'
+    total = sum(entry.count for _, entry in entries)
+    final_height = MAX_FILL_HEIGHT * total / largest
+    final_body, final_meniscus = liquid_paths(sort['bottom'], final_height)
+    return f'''  <g data-collector="{name}" data-total="{total}" data-final-height="{final_height:.6f}" mask="url(#lumen-{name})">
+    <g class="moving">
+      <path d="{bodies[0]}" fill="{sort['color']}" opacity=".43">
+        <animate attributeName="d" values="{';'.join(bodies)}" {timing}/>
+      </path>
+      <path d="{menisci[0]}" stroke="{sort['gradient'][0]}" stroke-width="1.3" fill="none" opacity="0">
+        <animate attributeName="d" values="{';'.join(menisci)}" {timing}/>
+        <animate attributeName="opacity" values="{opacities}" {timing}/>
+      </path>
+    </g>
+    <g class="still">
+      <path d="{final_body}" fill="{sort['color']}" opacity=".43"/>
+      <path d="{final_meniscus}" stroke="{sort['gradient'][0]}" stroke-width="1.3" fill="none" opacity=".72"/>
+    </g>
+  </g>'''
 
 
 def animated_cell(entry, name, day_index, day_count, index, member, count, phase):
     variant = (index + member) % ROUTE_VARIANTS
-    day_slot = CYCLE_SECONDS / day_count
-    # Preserve a small gap between daily cohorts, including consecutive active days.
-    launch = day_slot * (day_index + .11 + .75 * (member + .5) / count)
+    launch = launch_time(day_index, day_count, member, count)
     begin = -(CYCLE_SECONDS - launch + phase)
     travel = TRANSIT_SECONDS / CYCLE_SECONDS
     dwell = (TRANSIT_SECONDS + HOLD_SECONDS) / CYCLE_SECONDS
@@ -225,7 +297,7 @@ def render(days):
     largest = max(1, *bucket_counts.values())
     svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
   <title id="title">GitHub contribution flow cytometry</title>
-  <desc id="description">Daily contribution packets flow through a transparent cytometry cutaway in chronological order. Light mint is low activity and sorts to the upper vial, vivid green is medium activity and sorts to the middle vial, and forest green is high activity and sorts to the bottom vial. Packet size reflects contribution count, with larger packets compressed for readability. Collector liquid depth reflects total contributions in its intensity class. The public calendar contains {total:,} contributions across {len(active)} active days.</desc>
+  <desc id="description">Daily contribution packets flow through a transparent cytometry cutaway in chronological order. Light mint is low activity and sorts to the upper vial, vivid green is medium activity and sorts to the middle vial, and forest green is high activity and sorts to the bottom vial. Packet size reflects contribution count, with larger packets compressed for readability. Each collector fills as its daily contribution packets arrive, with liquid depth proportional to the actual number of contributions in that intensity class. All three collectors drain at the end of the cycle. The public calendar contains {total:,} contributions across {len(active)} active days.</desc>
   <defs>
     <style>
       .still {{ display:none; }}
@@ -253,18 +325,10 @@ def render(days):
     svg.append('  </defs>')
     svg.append(f'  <image x="10" y="148" width="2150" height="431" preserveAspectRatio="none" href="data:image/png;base64,{background}"/>')
 
-    # Each matching vessel has a subtle green liquid level derived from the sum
-    # of its contributions. The color acts as a visual key without added labels.
+    # Liquid level is an integrated count, synchronized with the cell arrivals.
     for name, sort in SORTS.items():
-        count = bucket_counts[name]
-        if not count:
-            continue
-        fill_height = 8 + 19 * count / largest
-        upper = sort['bottom'] - fill_height
-        svg.append(f'  <g mask="url(#lumen-{name})">')
-        svg.append(f'    <path d="M1906 {upper:.2f} Q1952 {upper+5:.2f} 1998 {upper:.2f} L1998 {sort["bottom"]} Q1952 {sort["bottom"]+4} 1906 {sort["bottom"]}Z" fill="{sort["color"]}" opacity=".28"/>')
-        svg.append(f'    <path d="M1906 {upper:.2f} Q1952 {upper+5:.2f} 1998 {upper:.2f}" stroke="{sort["gradient"][0]}" stroke-width="1.2" fill="none" opacity=".65"/>')
-        svg.append('  </g>')
+        if bucket_counts[name]:
+            svg.append(animated_collector(name, sort, buckets[name], len(days), largest, phase))
 
     # The static reduced-motion view contains only cells in their own vessels.
     svg.append('  <g class="still">')
