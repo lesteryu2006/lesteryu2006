@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="860" height="172" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
   <title id="title">Flow cytometry cutaway, animated with GitHub activity</title>
-  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each pulse of cells represents one active contribution day in chronological order. Packet size is logarithmically scaled to the day's contribution count, and fluorescence indicates its activity level. The public calendar contains 2,728 contributions across 199 active days. Cells are confined to the fluid paths.</desc>
+  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each pulse of cells represents one active contribution day in chronological order. Packet size is logarithmically scaled to the day's contribution count, and fluorescence indicates its activity level. The public calendar contains 2,730 contributions across 199 active days. Cells are confined to the fluid paths.</desc>
   <defs>
     <style>
       .still { display:none; }
@@ -6822,36 +6822,47 @@
       </g>
     </g>
   </g>
-  <g data-date="2026-12-22" data-contributions="6" data-cells="3">
+  <g data-date="2026-12-22" data-contributions="8" data-cells="4">
     <g class="moving" opacity="0">
-      <animateMotion path="M171 416 Q222 416 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1959 273" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.613s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.613s" repeatCount="indefinite"/>
+      <animateMotion path="M171 416 Q222 416 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1959 273" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.621s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.621s" repeatCount="indefinite"/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="0.948;0.398;0.398;0.948;0.948" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.613s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="scale" values="0.953;0.400;0.400;0.953;0.953" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.621s" repeatCount="indefinite"/>
         <circle r="16" fill="url(#flare-green)" opacity="0">
-          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.613s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.621s" repeatCount="indefinite"/>
         </circle>
         <use href="#cell-green"/>
       </g>
     </g>
     <g class="moving" opacity="0">
-      <animateMotion path="M183 426 Q222 426 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1968 280" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.548s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.548s" repeatCount="indefinite"/>
+      <animateMotion path="M183 426 Q222 426 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1968 280" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.572s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.572s" repeatCount="indefinite"/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="0.948;0.398;0.398;0.948;0.948" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.548s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="scale" values="0.953;0.400;0.400;0.953;0.953" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.572s" repeatCount="indefinite"/>
         <circle r="16" fill="url(#flare-green)" opacity="0">
-          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.548s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.572s" repeatCount="indefinite"/>
         </circle>
         <use href="#cell-green"/>
       </g>
     </g>
     <g class="moving" opacity="0">
-      <animateMotion path="M195 386 Q222 386 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1932 287" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.482s" repeatCount="indefinite"/>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.482s" repeatCount="indefinite"/>
+      <animateMotion path="M195 386 Q222 386 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1932 287" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.523s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.523s" repeatCount="indefinite"/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="0.948;0.398;0.398;0.948;0.948" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.482s" repeatCount="indefinite"/>
+        <animateTransform attributeName="transform" type="scale" values="0.953;0.400;0.400;0.953;0.953" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.523s" repeatCount="indefinite"/>
         <circle r="16" fill="url(#flare-green)" opacity="0">
-          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.482s" repeatCount="indefinite"/>
+          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.523s" repeatCount="indefinite"/>
+        </circle>
+        <use href="#cell-green"/>
+      </g>
+    </g>
+    <g class="moving" opacity="0">
+      <animateMotion path="M171 396 Q222 396 247 384  L350 384 L504 384 L706 385 L900 385 L1077 385 L1260 385 L1392 385 L1425 379 L1450 376 L1475 371 L1500 365 L1525 357 L1550 348 L1575 337 L1600 324 L1625 311 L1650 298 L1675 286 L1700 276 L1725 270 L1750 266 L1775 265 L1810 265 L1895 265 Q1919 265 1941 273" keyPoints="0;1;1" keyTimes="0;0.075000;1" calcMode="linear" dur="72.0s" begin="-69.474s" repeatCount="indefinite"/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.0025;0.075000;0.100000;0.106944;1" dur="72.0s" begin="-69.474s" repeatCount="indefinite"/>
+      <g>
+        <animateTransform attributeName="transform" type="scale" values="0.953;0.400;0.400;0.953;0.953" keyTimes="0;0.003750;0.072525;0.075000;1" dur="72.0s" begin="-69.474s" repeatCount="indefinite"/>
+        <circle r="16" fill="url(#flare-green)" opacity="0">
+          <animate attributeName="opacity" values="0;0;.75;0;0" keyTimes="0;0.036625;0.038625;0.040625;1" dur="72.0s" begin="-69.474s" repeatCount="indefinite"/>
         </circle>
         <use href="#cell-green"/>
       </g>
