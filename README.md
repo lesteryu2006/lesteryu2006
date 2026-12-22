@@ -1,6 +1,6 @@
 I've built software for various AI startups and for projects in healthcare, scientific research, education, public policy, analytics, and nonprofits.
 
-My work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
+Work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
 
 ![Animated particle flow field visualizing my GitHub contribution calendar](assets/contribution-flow.svg)
 
