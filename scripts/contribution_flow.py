@@ -2,11 +2,13 @@
 """Render a self-contained particle flow field from a public GitHub calendar."""
 
 import argparse
+import base64
 from dataclasses import dataclass
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
 import re
+import math
 import subprocess
 from urllib.parse import quote
 
@@ -81,116 +83,110 @@ def load_calendar(username, input_file=None):
     return parser.days()
 
 
-WIDTH, HEIGHT = 860, 174
-CYCLE_SECONDS = 72
-TRANSIT_SECONDS = 3.1
-TRACK_LENGTH = 1000
+WIDTH, HEIGHT = 860, 172
+CYCLE_SECONDS = 48.0
+TRANSIT_SECONDS = 5.1
+HOLD_SECONDS = 1.5
+BACKGROUND = Path(__file__).resolve().parents[1] / 'assets' / 'cytometer-cutaway.png'
+
+# The coordinates refer to the generated horizontal microfluidic cutaway before cropping.
+# Fluorescence levels drive which collection vessel a sample reaches.
+OUTLETS = {
+    1: ('green', 'C1500 384 1610 267 1760 267 H1874', 1940, 265),
+    2: ('amber', 'C1510 384 1660 374 1790 374 H1874', 1940, 374),
+    3: ('violet', 'C1505 386 1620 474 1760 474 H1874', 1940, 475),
+    4: ('violet', 'C1505 386 1620 474 1760 474 H1874', 1940, 475),
+}
 
 
-def event_pattern(days, levels):
-    """A cyclic dash sequence containing exactly one short dash per contribution."""
-    period = TRACK_LENGTH * CYCLE_SECONDS / TRANSIT_SECONDS
-    positions = [
-        period * (day_index + (event + .5) / entry.count) / len(days)
-        for day_index, entry in enumerate(days)
-        if entry.level in levels
-        for event in range(entry.count)
-    ]
-    if not positions:
-        return 0, '', 0.0, period
-    following = positions[1:] + [positions[0] + period]
-    # Round caps make each short dash look like a cell; the spacing preserves the daily event schedule.
-    pattern = ' '.join(f'.06 {max(.01, right - left - .06):.3f}'
-                       for left, right in zip(positions, following))
-    return len(positions), pattern, positions[0], period
+def cell_path(entry, index):
+    color, outlet, tank_x, tank_y = OUTLETS[entry.level]
+    inlet_y = 391 + (index % 5 - 2) * 17
+    tank_x += (index % 5 - 2) * 11
+    tank_y += (index % 5 - 2) * 7
+    path = (f'M184 {inlet_y} C209 {inlet_y} 249 384 291 384 '
+            'H502 C587 383 650 385 713 384 H1394 '
+            f'{outlet} Q1900 {tank_y} {tank_x} {tank_y}')
+    return color, path
+
+
+def cell_size(entry):
+    # One cell represents an active day; fluorescence/size encode the number of contributions.
+    # The logarithm keeps a busy workday readable beside a one-contribution day.
+    return .83 + .29 * min(1.0, math.log1p(entry.count) / math.log(100))
+
+
+def animated_cell(entry, date_index, day_count, index):
+    color, path = cell_path(entry, index)
+    size = cell_size(entry)
+    launch = CYCLE_SECONDS * (date_index + .5) / day_count
+    begin = -(CYCLE_SECONDS - launch + .81 * CYCLE_SECONDS)
+    travel = TRANSIT_SECONDS / CYCLE_SECONDS
+    dwell = (TRANSIT_SECONDS + HOLD_SECONDS) / CYCLE_SECONDS
+    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .4) / CYCLE_SECONDS
+    timing = f'dur="{CYCLE_SECONDS}s" begin="{begin:.3f}s" repeatCount="indefinite"'
+    # The transport is deliberately magnified for legibility within the wide profile strip.
+    return f'''    <g class="moving" data-contributions="{entry.count}" opacity="0">
+      <animateMotion path="{path}" keyPoints="0;1;1" keyTimes="0;{travel:.5f};1" calcMode="linear" {timing}/>
+      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.004;{travel:.5f};{dwell:.5f};{fade:.5f};1" {timing}/>
+      <g>
+        <animateTransform attributeName="transform" type="scale" values="{1.48*size:.2f};{.91*size:.2f};{.88*size:.2f};{1.39*size:.2f};{1.39*size:.2f}" keyTimes="0;.013;.081;{travel:.5f};1" {timing}/>
+        <circle r="22" fill="url(#flare-{color})" opacity="0">
+          <animate attributeName="opacity" values="0;0;.91;0;0" keyTimes="0;.049;.054;.059;1" {timing}/>
+        </circle>
+        <use href="#cell-{color}"/>
+      </g>
+    </g>'''
 
 
 def render(days):
+    active = [(i, entry) for i, entry in enumerate(days) if entry.count]
     total = sum(entry.count for entry in days)
-    paths = [
-        ('low', (1,), 'M63 69 C128 69 176 71 229 82 S270 87 291 87 H538 C579 87 614 32 659 32 H786'),
-        ('medium', (2,), 'M63 87 C151 87 227 87 291 87 H786'),
-        ('high', (3, 4), 'M63 105 C128 105 176 103 229 92 S270 87 291 87 H538 C579 87 614 142 659 142 H786'),
-    ]
-    streams = [(name, d, *event_pattern(days, levels)) for name, levels, d in paths]
-    if sum(stream[2] for stream in streams) != total:
-        raise ValueError('Particle stream does not match the contribution total.')
-    svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-labelledby="title description">
-  <title id="title">GitHub activity as a microfluidic flow cytometry simulation</title>
-  <desc id="description">{total:,} cells move through a hydrodynamic focusing channel, an optical detection region, and three collection outlets. Each cell is one public GitHub contribution. Its arrival time follows the actual contribution day, and its fluorescence group reflects that day's activity level.</desc>
+    background = base64.b64encode(BACKGROUND.read_bytes()).decode('ascii')
+    gradients = {
+        'green': ('#eefcbd', '#b5ee76', '#5cab64', '#397956'),
+        'amber': ('#fff2c1', '#f8ce7e', '#e49044', '#a56538'),
+        'violet': ('#e9e6ff', '#c6adf8', '#9a76dd', '#64569b'),
+    }
+    svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
+  <title id="title">Flow cytometry cutaway, animated with GitHub activity</title>
+  <desc id="description">A realistic microfluidic instrument illustration showing cell focusing, laser interrogation and fluorescence-based collection. Each simulated cell represents an active contribution day, and its fluorescence and size reflect that day's contribution count. The public calendar contains {total:,} contributions across {len(active)} active days. Particles are magnified for visibility.</desc>
   <defs>
-    <linearGradient id="laser" x1="0" y1="0" x2="0" y2="1">
-      <stop stop-color="#cf9258" stop-opacity=".12"/><stop offset=".48" stop-color="#e7af6d" stop-opacity=".83"/><stop offset="1" stop-color="#cf9258" stop-opacity=".14"/>
-    </linearGradient>
     <style>
-      .edge {{ stroke:#657f83; stroke-width:1.25; fill:none; stroke-linecap:round; stroke-linejoin:round; }}
-      .glass {{ stroke:#657f83; stroke-width:1.15; fill:#748e91; fill-opacity:.075; }}
-      .jacket {{ fill:none; stroke:#657f83; stroke-width:23; stroke-linecap:round; stroke-linejoin:round; opacity:.44; }}
-      .lumen {{ fill:none; stroke:#ffffff; stroke-width:20; stroke-linecap:round; stroke-linejoin:round; }}
-      .wall {{ fill:none; stroke:#729499; stroke-width:.75; stroke-linecap:round; opacity:.5; }}
-      .optic {{ fill:#d5dfdd; stroke:#536f75; stroke-width:1; }}
-      .beam {{ fill:none; stroke:#ae7542; stroke-width:1.15; opacity:.76; }}
-      .signal {{ fill:none; stroke:#6a9e9c; stroke-width:.8; stroke-dasharray:2.1 3.5; opacity:.72; }}
-      .membrane {{ fill:none; stroke-width:4.8; stroke-linecap:round; opacity:.94; }}
-      .nucleus {{ fill:none; stroke-width:1.9; stroke-linecap:round; opacity:.92; }}
-      .low.membrane {{ stroke:#438d83; }} .low.nucleus {{ stroke:#225b54; }}
-      .medium.membrane {{ stroke:#c49250; }} .medium.nucleus {{ stroke:#775730; }}
-      .high.membrane {{ stroke:#777eba; }} .high.nucleus {{ stroke:#494c86; }}
-      @media (prefers-color-scheme:dark) {{
-        .edge,.glass,.jacket {{ stroke:#759296; }} .glass {{ fill:#84a5a8; fill-opacity:.075; }}
-        .lumen {{ stroke:#0d1117; }} .optic {{ stroke:#8ba5a8; fill:#30434a; }}
-        .beam {{ stroke:#e7b276; }} .signal {{ stroke:#8ac4bd; }}
-        .low.membrane {{ stroke:#78bca9; }} .low.nucleus {{ stroke:#345e57; }}
-        .medium.membrane {{ stroke:#e1b77e; }} .medium.nucleus {{ stroke:#805c3a; }}
-        .high.membrane {{ stroke:#a7a1d2; }} .high.nucleus {{ stroke:#575480; }}
-      }}
-      @media (prefers-reduced-motion:reduce) {{ .flow {{ animation:none !important; }} }}
-    </style>
-  </defs>
-  <!-- Sample chamber, sheath-fluid inlets, optical flow cell and collection channels. -->
-  <g>
-    <path class="glass" d="M48 51 Q48 44 55 44 H126 Q157 44 181 58 L259 79 Q272 82 291 82 V92 Q272 92 259 95 L181 116 Q157 130 126 130 H55 Q48 130 48 123Z"/>
-    <path class="edge" d="M58 44 V32 Q58 28 63 28 H82 Q87 28 87 32 V44 M58 130 V142 Q58 146 63 146 H82 Q87 146 87 142 V130"/>
-    <path class="edge" d="M179 58 C175 49 173 40 173 29 V18 H195 V28 C195 42 203 49 220 58 L275 79 M179 116 C175 125 173 134 173 145 V156 H195 V146 C195 132 203 125 220 116 L275 95"/>
-    <path class="wall" d="M66 59 H121 Q149 59 171 67 L258 83 M66 115 H121 Q149 115 171 107 L258 91"/>
-    <rect class="glass" x="291" y="75" width="247" height="24" rx="4"/>
-    <path class="wall" d="M300 81 H529 M300 93 H529"/>
-    <path class="jacket" d="M538 87 C579 87 614 32 659 32 H771 M538 87 H771 M538 87 C579 87 614 142 659 142 H771"/>
-    <path class="lumen" d="M538 87 C579 87 614 32 659 32 H771 M538 87 H771 M538 87 C579 87 614 142 659 142 H771"/>
-    <g class="glass">
-      <path d="M766 16 H800 Q808 16 808 24 V40 Q808 48 800 48 H766Z"/>
-      <path d="M766 71 H800 Q808 71 808 79 V95 Q808 103 800 103 H766Z"/>
-      <path d="M766 126 H800 Q808 126 808 134 V150 Q808 158 800 158 H766Z"/>
-    </g>
-    <path class="wall" d="M793 16 V48 M793 71 V103 M793 126 V158"/>
-    <!-- A laser, focusing lens, forward detector and angled fluorescence detector. -->
-    <path class="optic" d="M401 22 H439 V37 H401Z"/>
-    <path class="edge" d="M407 22 V18 H433 V22 M412 28 H428"/>
-    <path class="optic" d="M408 54 Q420 48 432 54 Q420 60 408 54Z"/>
-    <rect x="416" y="37" width="8" height="96" fill="url(#laser)" opacity=".34"/>
-    <path class="beam" d="M420 37 V133"/>
-    <path class="optic" d="M408 120 Q420 114 432 120 Q420 126 408 120Z"/>
-    <path class="optic" d="M400 136 H440 V151 H400Z"/>
-    <path class="edge" d="M407 140 V147 M414 140 V147 M421 140 V147 M428 140 V147 M435 140 V147"/>
-    <path class="signal" d="M423 85 L455 54 M423 87 L460 61"/>
-    <path class="optic" d="M450 49 L461 45 L468 53 L457 61Z"/>
-    <path class="edge" d="M468 53 L481 40 M475 35 L486 46 M478 32 L489 43"/>
-    <circle cx="420" cy="87" r="10" fill="#dfa860" fill-opacity=".09" stroke="#dfa860" stroke-opacity=".39" stroke-width=".6"/>
-  </g>
-  <style>''']
-    # Each repeating dash pattern follows actual event times; three animations replace thousands of moving DOM elements.
-    for name, _, count, _, first, period in streams:
-        if count:
-            initial = -first - .80 * period
-            svg.append(f'    @keyframes flow-{name} {{ from {{ stroke-dashoffset:{initial:.3f}; }} to {{ stroke-dashoffset:{initial-period:.3f}; }} }}')
-            svg.append(f'    .flow-{name} {{ stroke-dashoffset:{initial:.3f}; animation:flow-{name} {CYCLE_SECONDS}s linear infinite; }}')
-    svg.append('  </style>')
-    for name, path, count, pattern, _, _ in streams:
-        if count:
-            svg.append(f'  <g data-activity-group="{name}" data-contributions="{count}">')
-            svg.append(f'    <path class="flow flow-{name} membrane {name}" pathLength="{TRACK_LENGTH}" d="{path}" stroke-dasharray="{pattern}"/>')
-            svg.append(f'    <path class="flow flow-{name} nucleus {name}" pathLength="{TRACK_LENGTH}" d="{path}" stroke-dasharray="{pattern}"/>')
-            svg.append('  </g>')
+      .still {{ display:none; }}
+      @media (prefers-reduced-motion:reduce) {{ .moving {{ display:none; }} .still {{ display:inline; }} }}
+    </style>''']
+    for name, (light, middle, border, nucleus) in gradients.items():
+        svg.append(f'''    <radialGradient id="membrane-{name}" cx=".32" cy=".29" r=".81">
+      <stop stop-color="{light}"/><stop offset=".43" stop-color="{middle}"/><stop offset=".86" stop-color="{border}"/><stop offset="1" stop-color="{nucleus}"/>
+    </radialGradient>
+    <radialGradient id="flare-{name}">
+      <stop stop-color="{light}" stop-opacity=".9"/><stop offset=".48" stop-color="{middle}" stop-opacity=".42"/><stop offset="1" stop-color="{middle}" stop-opacity="0"/>
+    </radialGradient>
+    <g id="cell-{name}">
+      <circle r="10.8" fill="url(#membrane-{name})" stroke="{light}" stroke-width="1.05"/>
+      <ellipse cx="1" cy=".85" rx="5.7" ry="5.1" fill="{nucleus}" opacity=".82"/>
+      <ellipse cx="-.9" cy="-.7" rx="3.5" ry="2.7" fill="{middle}" opacity=".6"/>
+      <circle cx="-5.5" cy="-2.5" r="1" fill="{light}" opacity=".9"/>
+      <circle cx="5.5" cy="4.2" r=".8" fill="{light}" opacity=".82"/>
+      <path d="M-6 -7Q-2 -10 2 -9" fill="none" stroke="white" stroke-width="1.15" opacity=".72" stroke-linecap="round"/>
+    </g>''')
+    svg.append('  </defs>')
+    svg.append(f'  <image x="10" y="148" width="2150" height="431" preserveAspectRatio="none" href="data:image/png;base64,{background}"/>')
+    # A static few sample cells keep the cutaway understandable with reduced motion.
+    svg.append('  <g class="still">')
+    for index, (_, entry) in enumerate(active[:6]):
+        color, _ = cell_path(entry, index)
+        x, y = 158 + (index % 3) * 32, 384 + (index // 3) * 31
+        svg.append(f'    <use href="#cell-{color}" transform="translate({x} {y}) scale(1.05)"/>')
+    for level, (_, _, tank_x, tank_y) in OUTLETS.items():
+        if level == 4:
+            continue
+        color = OUTLETS[level][0]
+        svg.append(f'    <use href="#cell-{color}" transform="translate({tank_x} {tank_y+7}) scale(1.1)"/>')
+    svg.append('  </g>')
+    svg.extend(animated_cell(entry, date_index, len(days), index)
+               for index, (date_index, entry) in enumerate(active))
     svg.append('</svg>')
     return '\n'.join(svg) + '\n'
 
