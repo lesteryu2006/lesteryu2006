@@ -86,12 +86,15 @@ def load_calendar(username, input_file=None):
 WIDTH, HEIGHT = 860, 172
 ACTIVE_SECONDS = 80.0
 TRANSIT_SECONDS = 6.15
-HOLD_SECONDS = 2.8
 DRAIN_START = 90.0
 DRAIN_END = 94.5
 CYCLE_SECONDS = 96.0
 MAX_FILL_HEIGHT = 48.0
-ROUTE_VARIANTS = 12
+SOURCE = {
+    'bounds': (125, 370, 128, 95), 'bottom': 463,
+    'color': '#4ac26b', 'gradient': ('#c5ffd0', '#4ac26b', '#2b9350', '#176635'),
+}
+SOURCE_MAX_FILL_HEIGHT = 86.0
 BACKGROUND = Path(__file__).resolve().parents[1] / 'assets' / 'cytometer-cutaway.png'
 
 # Measured centers of the glass channels in the generated artwork. Each outlet
@@ -143,15 +146,12 @@ def path_through(points):
 
 
 def fluid_mask(name, sort):
-    # A separate mask for each shade ensures that a cell cannot show in a different
-    # outlet or collector. Opaque metal couplings hide the cell during passage.
-    x, y, width, height = sort['bounds']
+    # Only the glass channel is visible to a traveling cell. The reservoirs
+    # contain liquid, and opaque metal fittings hide the cells during passage.
     path = path_through(TRUNK + sort['path'][1:])
     svg = [f'    <mask id="lumen-{name}" maskUnits="userSpaceOnUse" maskContentUnits="userSpaceOnUse" x="10" y="148" width="2150" height="431" style="mask-type:luminance">',
            '      <rect x="10" y="148" width="2150" height="431" fill="black"/>',
-           '      <rect x="125" y="370" width="128" height="95" rx="9" fill="white"/>',
-           f'      <path d="{path}" fill="none" stroke="white" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round"/>',
-           f'      <rect x="{x}" y="{y}" width="{width}" height="{height}" rx="7" fill="white"/>']
+           f'      <path d="{path}" fill="none" stroke="white" stroke-width="8.6" stroke-linecap="round" stroke-linejoin="round"/>']
     fittings = [(269, 364, 87, 39), (880, 353, 36, 60), (1224, 353, 42, 60),
                 (1811, 245, 85, 41), (1811, 349, 85, 45), (1811, 454, 85, 45)]
     for left, top, span, height in fittings:
@@ -160,17 +160,15 @@ def fluid_mask(name, sort):
     return '\n'.join(svg)
 
 
-def cell_path(name, index):
-    sort = SORTS[name]
-    inlet_y = 406 + (index % 5 - 2) * 9
-    inlet_x = 167 + (index % 4) * 10
-    tank_x = 1937 + (index % 7) * 6
-    tank_y = sort['bottom'] - 16 + (index % 4) * 2
-    end_x, end_y = sort['path'][-1]
-    points = [(inlet_x, inlet_y), (222, inlet_y - 2)] + TRUNK + sort['path'][1:]
-    # Turn naturally down into the liquid, inside the matching glass vial.
-    points += [(1916, end_y), (tank_x, tank_y)]
-    return path_through(points)
+def reservoir_clip(name, vessel):
+    left, top, width, height = vessel['bounds']
+    return (f'    <clipPath id="reservoir-{name}" clipPathUnits="userSpaceOnUse">'
+            f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="7"/>'
+            '</clipPath>')
+
+
+def liquid_width(vessel):
+    return vessel['bounds'][2] - 2
 
 
 def packet_size(count):
@@ -197,87 +195,100 @@ def launch_time(day_index, day_count, member, count):
     return day_slot * (day_index + .11 + .75 * (member + .5) / count)
 
 
-def collector_frames(entries, day_count, largest):
-    """Integrate each contribution into its collector when its cell arrives."""
-    arrivals = []
+def transfer_events(entries, day_count, delay):
+    """Each sample packet transfers its share of the actual contribution count."""
+    events = []
     for day_index, entry in entries:
         cells = packet_size(entry.count)
-        volume = entry.count / cells
         for member in range(cells):
-            arrivals.append((launch_time(day_index, day_count, member, cells) + TRANSIT_SECONDS, volume))
-    arrivals.sort()
-    frames = [(0.0, 0.0)]
-    cumulative = 0.0
-    for index, (arrival, volume) in enumerate(arrivals):
-        following = arrivals[index + 1][0] if index + 1 < len(arrivals) else DRAIN_START
-        # Keep the liquid steady between arrivals and ease the next increment into the vessel.
-        rise = min(.18, .8 * (following - arrival))
-        frames.append((arrival, MAX_FILL_HEIGHT * cumulative / largest))
-        cumulative += volume
-        frames.append((arrival + rise, MAX_FILL_HEIGHT * cumulative / largest))
-    final_height = MAX_FILL_HEIGHT * cumulative / largest
-    frames.append((DRAIN_START, final_height))
-    # Smooth-step draining avoids a jump at the loop boundary.
+            events.append((launch_time(day_index, day_count, member, cells) + delay,
+                           entry.count / cells))
+    return sorted(events)
+
+
+def liquid_frames(entries, day_count, volume_per_contribution, vessel, source=False):
+    """Track departures or arrivals, then return liquid to its starting vessel."""
+    events = transfer_events(entries, day_count, 0 if source else TRANSIT_SECONDS)
+    height_per_contribution = volume_per_contribution / liquid_width(vessel)
+    total_height = sum(entry.count for _, entry in entries) * height_per_contribution
+    initial, final = (total_height, 0.0) if source else (0.0, total_height)
+    direction = -1 if source else 1
+    frames = [(0.0, initial)]
+    height = initial
+    for index, (time, contribution) in enumerate(events):
+        following = events[index + 1][0] if index + 1 < len(events) else DRAIN_START
+        duration = min(.18, .8 * (following - time))
+        frames.append((time, height))
+        height = max(0.0, min(total_height, height + direction * contribution * height_per_contribution))
+        frames.append((time + duration, height))
+    frames.append((DRAIN_START, final))
     for step in range(1, 13):
         progress = step / 12
-        drained = progress * progress * (3 - 2 * progress)
-        frames.append((DRAIN_START + progress * (DRAIN_END - DRAIN_START), final_height * (1 - drained)))
-    frames.append((CYCLE_SECONDS, 0.0))
+        eased = progress * progress * (3 - 2 * progress)
+        frames.append((DRAIN_START + progress * (DRAIN_END - DRAIN_START),
+                       final + (initial - final) * eased))
+    frames.append((CYCLE_SECONDS, initial))
     return frames
 
 
-def liquid_paths(bottom, height):
+def liquid_paths(vessel, height):
+    left = vessel['bounds'][0] + 1
+    right = left + liquid_width(vessel)
+    center = (left + right) / 2
+    bottom = vessel['bottom']
     upper = bottom - height
     curve = min(4.5, .25 * height)
-    meniscus = f'M1906 {upper:.3f} Q1952 {upper + curve:.3f} 1998 {upper:.3f}'
-    body = f'{meniscus} L1998 {bottom} Q1952 {bottom + curve:.3f} 1906 {bottom}Z'
+    meniscus = f'M{left} {upper:.3f} Q{center:g} {upper+curve:.3f} {right} {upper:.3f}'
+    body = f'{meniscus} L{right} {bottom} Q{center:g} {bottom+curve:.3f} {left} {bottom}Z'
     return body, meniscus
 
 
-def animated_collector(name, sort, entries, day_count, largest, phase):
-    frames = collector_frames(entries, day_count, largest)
+def animated_reservoir(name, vessel, entries, day_count, volume_per_contribution, phase, source=False):
+    frames = liquid_frames(entries, day_count, volume_per_contribution, vessel, source)
     key_times = ';'.join(f'{time / CYCLE_SECONDS:.7f}' for time, _ in frames)
-    bodies, menisci = zip(*(liquid_paths(sort['bottom'], height) for _, height in frames))
-    opacities = ';'.join(f'{min(.72, height * .22):.3f}' for _, height in frames)
+    bodies, menisci = zip(*(liquid_paths(vessel, height) for _, height in frames))
+    opacities = ';'.join(f'{min(.82, height * .22):.3f}' for _, height in frames)
     timing = f'dur="{CYCLE_SECONDS}s" begin="{-phase:.3f}s" repeatCount="indefinite" calcMode="linear" keyTimes="{key_times}"'
     total = sum(entry.count for _, entry in entries)
-    final_height = MAX_FILL_HEIGHT * total / largest
-    final_body, final_meniscus = liquid_paths(sort['bottom'], final_height)
-    return f'''  <g data-collector="{name}" data-total="{total}" data-final-height="{final_height:.6f}" mask="url(#lumen-{name})">
+    full_height = total * volume_per_contribution / liquid_width(vessel)
+    end_height = 0.0 if source else full_height
+    if source:
+        metadata = f'data-source="sample" data-initial-height="{full_height:.6f}"'
+    else:
+        metadata = f'data-collector="{name}" data-final-height="{full_height:.6f}"'
+    final_body, final_meniscus = liquid_paths(vessel, end_height)
+    return f'''  <g {metadata} data-total="{total}" clip-path="url(#reservoir-{name})">
     <g class="moving">
-      <path d="{bodies[0]}" fill="{sort['color']}" opacity=".43">
+      <path d="{bodies[0]}" fill="url(#liquid-{name})" opacity=".58">
         <animate attributeName="d" values="{';'.join(bodies)}" {timing}/>
       </path>
-      <path d="{menisci[0]}" stroke="{sort['gradient'][0]}" stroke-width="1.3" fill="none" opacity="0">
+      <path d="{menisci[0]}" stroke="{vessel['gradient'][0]}" stroke-width="1.5" fill="none" opacity="0">
         <animate attributeName="d" values="{';'.join(menisci)}" {timing}/>
         <animate attributeName="opacity" values="{opacities}" {timing}/>
       </path>
     </g>
     <g class="still">
-      <path d="{final_body}" fill="{sort['color']}" opacity=".43"/>
-      <path d="{final_meniscus}" stroke="{sort['gradient'][0]}" stroke-width="1.3" fill="none" opacity=".72"/>
+      <path d="{final_body}" fill="url(#liquid-{name})" opacity=".58"/>
+      <path d="{final_meniscus}" stroke="{vessel['gradient'][0]}" stroke-width="1.5" fill="none" opacity="{min(.82, end_height * .22):.3f}"/>
     </g>
   </g>'''
 
 
-def animated_cell(entry, name, day_index, day_count, index, member, count, phase):
-    variant = (index + member) % ROUTE_VARIANTS
+def animated_cell(entry, name, day_index, day_count, member, count, phase):
     launch = launch_time(day_index, day_count, member, count)
     begin = -(CYCLE_SECONDS - launch + phase)
     travel = TRANSIT_SECONDS / CYCLE_SECONDS
-    dwell = (TRANSIT_SECONDS + HOLD_SECONDS) / CYCLE_SECONDS
-    fade = (TRANSIT_SECONDS + HOLD_SECONDS + .65) / CYCLE_SECONDS
     timing = f'dur="{CYCLE_SECONDS}s" begin="{begin:.3f}s" repeatCount="indefinite"'
     size = .92 + .08 * min(1.0, math.log1p(entry.count) / math.log(100))
     narrow = .35 * size
     flash = travel * .53
-    # Ease into the constriction, accelerate through the glass, and slow in the
-    # collection liquid. The spline geometry keeps the direction continuous.
+    # Form a cell as the sample leaves the bottle and dissolve it into liquid
+    # at the receiving fitting. The tube mask confines the whole transition.
     return f'''    <g class="moving" opacity="0">
-      <animateMotion keyPoints="0;.10;.76;1;1" keyTimes="0;{travel*.18:.6f};{travel*.72:.6f};{travel:.6f};1" calcMode="spline" keySplines=".37 0 .70 1;.24 .22 .76 .78;.25 .45 .80 1;0 0 1 1" {timing}><mpath href="#route-{name}-{variant}"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;1;0;0" keyTimes="0;.003;{travel:.6f};{dwell:.6f};{fade:.6f};1" {timing}/>
+      <animateMotion keyPoints="0;.10;.76;1;1" keyTimes="0;{travel*.18:.6f};{travel*.72:.6f};{travel:.6f};1" calcMode="spline" keySplines=".37 0 .70 1;.24 .22 .76 .78;.25 .45 .80 1;0 0 1 1" {timing}><mpath href="#route-{name}"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;{travel*.05:.6f};{travel*.90:.6f};{travel:.6f};1" {timing}/>
       <g>
-        <animateTransform attributeName="transform" type="scale" values="{size:.3f};{narrow:.3f};{narrow:.3f};{size:.3f};{size:.3f}" keyTimes="0;{travel*.09:.6f};{travel*.94:.6f};{travel:.6f};1" {timing}/>
+        <animateTransform attributeName="transform" type="scale" values="0;{narrow:.3f};{narrow:.3f};0;0" keyTimes="0;{travel*.05:.6f};{travel*.90:.6f};{travel:.6f};1" {timing}/>
         <circle r="15" fill="url(#flare-{name})" opacity="0">
           <animate attributeName="opacity" values="0;0;.72;0;0" keyTimes="0;{flash-.002:.6f};{flash:.6f};{flash+.002:.6f};1" {timing}/>
         </circle>
@@ -294,10 +305,15 @@ def render(days):
     buckets = {name: [(i, entry) for i, entry in active if LEVEL_TO_SORT[entry.level] == name]
                for name in SORTS}
     bucket_counts = {name: sum(entry.count for _, entry in entries) for name, entries in buckets.items()}
-    largest = max(1, *bucket_counts.values())
+    # Use one volume scale for the source and every collector. The total
+    # volume fits both the source and the largest receiving vessel.
+    volume_per_contribution = min(
+        MAX_FILL_HEIGHT * liquid_width(SORTS['low']) / max(1, *bucket_counts.values()),
+        SOURCE_MAX_FILL_HEIGHT * liquid_width(SOURCE) / max(1, total),
+    )
     svg = [f'''<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{HEIGHT}" viewBox="10 148 2150 431" role="img" aria-labelledby="title description">
   <title id="title">GitHub contribution flow cytometry</title>
-  <desc id="description">Daily contribution packets flow through a transparent cytometry cutaway in chronological order. Light mint is low activity and sorts to the upper vial, vivid green is medium activity and sorts to the middle vial, and forest green is high activity and sorts to the bottom vial. Packet size reflects contribution count, with larger packets compressed for readability. Each collector fills as its daily contribution packets arrive, with liquid depth proportional to the actual number of contributions in that intensity class. All three collectors drain at the end of the cycle. The public calendar contains {total:,} contributions across {len(active)} active days.</desc>
+  <desc id="description">Daily contribution packets flow through a transparent cytometry cutaway in chronological order. Light mint is low activity and sorts to the upper vial, vivid green is medium activity and sorts to the middle vial, and forest green is high activity and sorts to the bottom vial. Packet size reflects contribution count, with larger packets compressed for readability. Liquid leaves the sample bottle, forms cells inside the glass channels and returns to liquid upon arrival in the corresponding collector. Each collector fills in proportion to the actual contributions in its intensity class. The collectors drain back into the source before the cycle repeats. The public calendar contains {total:,} contributions across {len(active)} active days.</desc>
   <defs>
     <style>
       .still {{ display:none; }}
@@ -320,25 +336,22 @@ def render(days):
       <path d="M-6 -7Q-2 -10 2 -9" fill="none" stroke="white" stroke-width="1.15" opacity=".72" stroke-linecap="round"/>
     </g>''')
         svg.append(fluid_mask(name, sort))
-        for variant in range(ROUTE_VARIANTS):
-            svg.append(f'    <path id="route-{name}-{variant}" d="{cell_path(name, variant)}"/>')
+        svg.append(f'    <path id="route-{name}" d="{path_through(TRUNK + sort["path"][1:])}"/>')
+    for name, vessel in [('source', SOURCE), *SORTS.items()]:
+        light, middle, border, nucleus = vessel['gradient']
+        svg.append(reservoir_clip(name, vessel))
+        # A transparent colored liquid with glass highlights and a darker base.
+        svg.append(f'''    <linearGradient id="liquid-{name}" x1="0" y1="0" x2="1" y2="0">
+      <stop stop-color="{border}"/><stop offset=".18" stop-color="{middle}"/>
+      <stop offset=".35" stop-color="{light}"/><stop offset=".48" stop-color="{middle}"/>
+      <stop offset=".86" stop-color="{middle}"/><stop offset="1" stop-color="{nucleus}"/>
+    </linearGradient>''')
     svg.append('  </defs>')
     svg.append(f'  <image x="10" y="148" width="2150" height="431" preserveAspectRatio="none" href="data:image/png;base64,{background}"/>')
 
-    # Liquid level is an integrated count, synchronized with the cell arrivals.
+    svg.append(animated_reservoir('source', SOURCE, active, len(days), volume_per_contribution, phase, source=True))
     for name, sort in SORTS.items():
-        if bucket_counts[name]:
-            svg.append(animated_collector(name, sort, buckets[name], len(days), largest, phase))
-
-    # The static reduced-motion view contains only cells in their own vessels.
-    svg.append('  <g class="still">')
-    for name in SORTS:
-        sort = SORTS[name]
-        svg.append(f'    <g mask="url(#lumen-{name})">')
-        for index in range(min(4, len(buckets[name]))):
-            svg.append(f'      <use href="#cell-{name}" transform="translate({1927+index*14} {sort["bottom"]-10+(index%2)*4}) scale(.72)"/>')
-        svg.append('    </g>')
-    svg.append('  </g>')
+        svg.append(animated_reservoir(name, sort, buckets[name], len(days), volume_per_contribution, phase))
 
     # Separate stationary masks make it impossible for one sort to appear in another outlet.
     for name, entries in buckets.items():
@@ -346,7 +359,7 @@ def render(days):
         for date_index, entry in entries:
             count = packet_size(entry.count)
             svg.append(f'  <g data-date="{entry.date.isoformat()}" data-contributions="{entry.count}" data-cells="{count}">')
-            svg.extend(animated_cell(entry, name, date_index, len(days), date_index, member, count, phase)
+            svg.extend(animated_cell(entry, name, date_index, len(days), member, count, phase)
                        for member in range(count))
             svg.append('  </g>')
         svg.append('  </g>')
