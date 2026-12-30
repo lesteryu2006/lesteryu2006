@@ -2,7 +2,7 @@ I've built software for various startups and for projects in healthcare, scienti
 
 Work spans web and mobile apps, internal platforms and dashboards, research and analytics tools, workflow automations, interactive simulations, and more.
 
-Many of my projects are private or available upon request. If a current or past project would be useful to you, [ask me about access](https://lester-yu.com/#contact).
+Many of my projects are private or available upon request. If a current or past project would be useful to you, [ask me about access](https://lester-yu.com/#contact). I’ve also put [some projects](https://lester-yu.com/projects/) online.
 
 | Area | Languages and Tools |
 | --- | --- |
